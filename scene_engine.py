@@ -7,12 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 
-router = APIRouter(
-    prefix="/api/scenes",
-    tags=["AI Scene Engine"]
-)
-
-# In-memory scene job storage
+router = APIRouter(prefix="/api/scenes", tags=["AI Scene Engine"])
 SCENE_JOBS: Dict[str, Dict[str, Any]] = {}
 
 
@@ -50,198 +45,197 @@ class SceneRequest(BaseModel):
 
 
 def split_sentences(script: str) -> List[str]:
-    """Split Hindi, Marathi and English scripts into scenes."""
     parts = re.split(r"(?<=[.!?।॥])\s+|\n+", script.strip())
     return [part.strip() for part in parts if part.strip()]
 
 
+def detect_characters(script: str, supplied_description: str) -> Dict[str, str]:
+    """Conservative keyword-based character hints; not an LLM character detector."""
+    s = script.lower()
+    profiles: Dict[str, str] = {}
+    base = supplied_description.strip()
+
+    mother_terms = ["माँ", "मां", "माता", "आई", "mother", "mom"]
+    daughter_terms = ["बेटी", "मुलगी", "daughter"]
+    father_terms = ["पिता", "पापा", "बाबा", "वडील", "father", "dad"]
+    son_terms = ["बेटा", "मुलगा", "son"]
+    if any(term in s for term in mother_terms):
+        profiles["mother"] = base or "Indian mother, appearance and age as described by the story"
+    if any(term in s for term in daughter_terms):
+        profiles["daughter"] = "Daughter; age, clothing and appearance are not specified by the script, so use a natural age-appropriate Indian appearance"
+    if any(term in s for term in father_terms):
+        profiles["father"] = "Indian father; age, clothing and appearance are not specified by the script"
+    if any(term in s for term in son_terms):
+        profiles["son"] = "Son; age, clothing and appearance are not specified by the script"
+
+    if not profiles:
+        profiles["main_character"] = base or "A realistic Indian story character; appearance not specified"
+    return profiles
+
+
+def characters_for_scene(text: str, profiles: Dict[str, str]) -> List[str]:
+    s = text.lower()
+    aliases = {
+        "mother": ["माँ", "मां", "माता", "आई", "mother", "mom"],
+        "daughter": ["बेटी", "मुलगी", "daughter"],
+        "father": ["पिता", "पापा", "बाबा", "वडील", "father", "dad"],
+        "son": ["बेटा", "मुलगा", "son"],
+    }
+    found = [name for name, terms in aliases.items()
+             if name in profiles and any(term in s for term in terms)]
+
+    # Relationship actions often imply both people even if the sentence names only one.
+    reunion_terms = ["गले लगा", "गले मिली", "लिपट", "मिलने", "लौटी", "लौटा",
+                     "घर आई", "घर आया", "hug", "reunited", "returned home"]
+    if any(term in s for term in reunion_terms):
+        if "mother" in profiles and "daughter" in profiles:
+            found = ["mother", "daughter"]
+
+    if not found:
+        found = list(profiles.keys())
+    return found
+
+
 def detect_emotion(text: str) -> str:
     s = text.lower()
-
-    if any(x in s for x in [
-        "खुशी के आंसू", "खुशी के आँसू", "खुशी",
-        "मुस्कुर", "हैप्पी", "happy", "smile"
-    ]):
+    if any(x in s for x in ["खुशी के आंसू", "खुशी के आँसू", "खुशी", "मुस्कुर", "हैप्पी", "happy", "smile"]):
         return "happy"
-
-    if any(x in s for x in [
-        "रोई", "रोया", "दुख", "उदास", "आंसू",
-        "आँसू", "sad", "cry", "रडली", "रडला"
-    ]):
+    if any(x in s for x in ["रोई", "रोया", "दुख", "उदास", "आंसू", "आँसू", "sad", "cry", "रडली", "रडला"]):
         return "sad"
-
-    if any(x in s for x in [
-        "गुस्सा", "चिल्ला", "नाराज", "रागाव",
-        "रागाने", "angry"
-    ]):
+    if any(x in s for x in ["गुस्सा", "चिल्ला", "नाराज", "रागाव", "रागाने", "angry"]):
         return "angry"
-
-    if any(x in s for x in [
-        "प्यार", "मां", "माँ", "आई", "बेटी",
-        "गले लगा", "प्रेम", "love", "mother",
-        "daughter"
-    ]):
-        return "love"
-
-    if any(x in s for x in [
-        "डर", "घबर", "डरी", "डरा", "भीती", "scared"
-    ]):
+    if any(x in s for x in ["डर", "घबर", "डरी", "डरा", "भीती", "scared"]):
         return "fear"
-
+    if any(x in s for x in ["प्यार", "मां", "माँ", "आई", "बेटी", "गले लगा", "प्रेम", "love", "mother", "daughter"]):
+        return "love"
     return "natural"
 
 
 def detect_action(text: str) -> str:
     s = text.lower()
-
     rules = [
-        ("writing", ["writes a letter", "writing a letter", "writes", "writing", "पत्र लिख", "लिहिते"]),
-        ("sitting", ["sits", "sitting", "बैठी", "बैठता", "बैठकर", "बसली", "बसतो"]),
-        ("walking", ["walks", "walking", "walk", "चलती", "चला", "गई", "गया", "चालली", "गेली"]),
-        ("waking_up", [
-            "उठी", "उठा", "जागी", "जागा", "उठती"
-        ]),
-        ("hugging", [
-            "गले लगा", "लिपट", "आलिंगन", "hug"
-        ]),
-        ("cooking", [
-            "खाना बनाती", "खाना बनाता", "बनाती",
-            "बनाता", "स्वयंपाक", "cooking"
-        ]),
-        ("crying", [
-            "रोई", "रोया", "रोने", "रडली",
-            "रडला", "crying"
-        ]),
-        ("smiling", [
-            "मुस्कुर", "हंसी", "हँसी", "हसली",
-            "हसला", "smile"
-        ]),
-        ("walking", [
-            "चलती", "चला", "गई", "गया",
-            "चालली", "गेली", "walking"
-        ]),
-        ("speaking", [
-            "बोली", "बोला", "कहा", "पूछा",
-            "म्हणाली", "म्हणाला", "सांगितले"
-        ]),
-        ("working", [
-            "काम करती", "काम करता",
-            "काम करते", "काम करत", "working"
-        ]),
+        ("reunion_hug", ["गले लगा", "गले मिली", "लिपट", "hug", "reunited", "गले लगकर"]),
+        ("welcoming_at_door", ["लौटी", "लौटा", "घर आई", "घर आया", "घर लौटी", "घर लौटा", "returned home"]),
+        ("waiting", ["इंतजार", "प्रतीक्षा", "वाट पाह", "waiting"]),
+        ("writing", ["पत्र लिख", "लिहिते", "writes a letter", "writing a letter"]),
+        ("sitting", ["बैठी", "बैठता", "बैठकर", "बसली", "बसतो", "sits", "sitting"]),
+        ("walking", ["चलती", "चला", "गई", "गया", "चालली", "गेली", "walking", "walks"]),
+        ("waking_up", ["उठी", "उठा", "जागी", "जागा", "उठती"]),
+        ("cooking", ["खाना बनाती", "खाना बनाता", "स्वयंपाक", "cooking"]),
+        ("crying", ["रोई", "रोया", "रोने", "रडली", "रडला", "crying"]),
+        ("smiling", ["मुस्कुर", "हंसी", "हँसी", "हसली", "हसला", "smile"]),
+        ("speaking", ["बोली", "बोला", "कहा", "पूछा", "म्हणाली", "म्हणाला", "सांगितले"]),
+        ("working", ["काम करती", "काम करता", "काम करते", "काम करत", "working"]),
     ]
-
     for action, words in rules:
         if any(word in s for word in words):
             return action
-
     return "natural_action"
 
 
-def scene_composition(action: str, text: str, ratio: str):
-    """Return action-led framing so scenes show the story, not repeated portraits."""
+def detect_location(text: str, action: str) -> str:
     s = text.lower()
-    if action == "walking" or "garden" in s:
+    if any(x in s for x in ["दरवाजा", "दरवाज़ा", "घर लौटी", "घर लौटा", "घर आई", "घर आया", "door", "returned home"]):
+        return "At the entrance of a modest Indian family home"
+    if any(x in s for x in ["खिड़की", "खिडकी", "window", "बारिश", "पाऊस", "rain"]):
+        return "Inside the family home beside a window"
+    if any(x in s for x in ["बगीचा", "गार्डन", "garden", "पार्क", "park"]):
+        return "A garden or park"
+    if action == "waiting":
+        return "Inside the family home, near the entrance, looking toward the doorway"
+    if action == "reunion_hug":
+        return "At the entrance of the family home"
+    return "A story-appropriate Indian home or environment; exact location is not specified"
+
+
+def scene_composition(action: str, location: str):
+    if action == "waiting":
         return (
-            "Three-quarter or full-body environmental shot, subject visibly walking "
-            "through a lush garden, one foot mid-step, arms and hands naturally visible, "
-            "garden path and greenery clearly visible behind her. Keep the head, neck, "
-            "shoulders and torso in realistic human proportions."
+            "Medium-wide environmental shot of the mother waiting near the home entrance, "
+            "looking toward the doorway, hands naturally visible, doorway and part of the room visible. "
+            "Do not use a close-up portrait."
+        ), "Medium-wide eye-level shot, three-quarter view"
+    if action in ("welcoming_at_door", "reunion_hug"):
+        return (
+            "Show both mother and daughter together in the same frame at the home entrance. "
+            "For a reunion, show a warm natural embrace with both faces and upper bodies visible; "
+            "the daughter must be clearly visible, not omitted or hidden behind the mother."
+        ), "Medium-wide two-person eye-level shot"
+    if action == "walking":
+        return (
+            "Three-quarter or full-body environmental shot showing the subject walking, "
+            "with natural posture, visible hands and relevant surroundings."
         ), "Three-quarter full-body tracking shot at eye level"
-    if action == "writing" or any(x in s for x in ["letter", "table", "writes"]):
+    if action == "writing":
         return (
-            "Medium-wide waist-up seated composition at a wooden table, both forearms "
-            "and hands visible writing on a letter with a pen, tabletop and letter clearly "
-            "visible in frame. Natural seated posture, shoulders relaxed, head and neck "
-            "proportioned naturally to the torso."
+            "Medium-wide seated composition at a table, both forearms and hands visible writing "
+            "on a letter, with the tabletop and letter clearly visible."
         ), "Medium-wide seated shot, eye-level three-quarter angle"
-    if action == "sitting" or any(x in s for x in ["window", "rainy", "sits"]):
+    if action == "sitting":
         return (
-            "Medium-wide waist-up seated composition beside a clearly visible rain-streaked "
-            "window, subject looking outside, window frame and raindrops visible in the "
-            "background. Natural seated posture with shoulders visible and relaxed, "
-            "normal neck length and realistic head-to-body proportions."
+            "Medium-wide seated composition with the subject and relevant room environment visible."
         ), "Medium-wide seated profile three-quarter shot"
     return (
-        "Medium shot showing head, shoulders and upper torso with natural body proportions, "
-        "visible environment relevant to the story, avoid tight head-and-neck close-up."
-    ), "Cinematic medium shot at eye level"
+        f"Medium-wide cinematic shot showing the relevant action in {location}; "
+        "show head, shoulders and upper torso with realistic proportions and visible surroundings."
+    ), "Cinematic medium-wide shot at eye level"
 
 
 def create_scene_plan(data: SceneRequest):
-    """Create a structured scene plan from a story script."""
-
     texts = split_sentences(data.script)
-
     if not texts:
-        raise HTTPException(
-            status_code=400,
-            detail="No scenes could be created from the script."
-        )
+        raise HTTPException(status_code=400, detail="No scenes could be created from the script.")
 
     job_id = str(uuid.uuid4())
+    profiles = detect_characters(data.script, data.character_description)
+    character_summary = "; ".join(f"{name}: {description}" for name, description in profiles.items())
+    ratio = "9:16 vertical portrait" if data.video_format == "shorts" else "16:9 horizontal landscape"
     scenes = []
 
-    character = (
-        data.character_description.strip()
-        or "Consistent realistic Indian characters with natural appearance"
-    )
-
     for index, text in enumerate(texts, start=1):
-
         action = detect_action(text)
         emotion = detect_emotion(text)
-
-        ratio = (
-            "9:16 vertical portrait"
-            if data.video_format == "shorts"
-            else "16:9 horizontal landscape"
+        location = detect_location(text, action)
+        scene_character_ids = characters_for_scene(text, profiles)
+        scene_character_text = "; ".join(
+            f"{name}: {profiles[name]}" for name in scene_character_ids
         )
-
-        composition, camera_direction = scene_composition(action, text, ratio)
+        composition, camera_direction = scene_composition(action, location)
 
         prompt = (
-            f"Photorealistic live-action Indian cinematic scene. "
-            f"{ratio} format. Scene {index}. "
+            f"Photorealistic live-action Indian cinematic scene, {ratio}, scene {index}. "
             f"Story moment: {text}. "
-            f"Characters: {character}. "
-            f"Visible action: {action}. "
-            f"Required scene composition: {composition}. "
-            f"Facial emotion: {emotion}. "
+            f"Characters visible in this scene: {scene_character_text}. "
+            f"Character continuity reference: {character_summary}. "
+            f"Visible action: {action}. Location: {location}. "
+            f"Required composition: {composition}. Emotion: {emotion}. "
             f"Visual style: {data.visual_style}. "
-            "Preserve the same character identity, face shape, age, hairstyle and outfit "
-            "from the supplied reference image. "
-            "Anatomically realistic adult human proportions: average natural neck length "
-            "and width, neck connected naturally to visible shoulders, balanced head-to-body "
-            "ratio, realistic shoulder width and upper torso. "
-            "Use a medium or wider camera framing that shows the stated action and its "
-            "environment; do not turn every scene into a centered beauty portrait. "
-            "Natural skin texture, natural expression, cinematic lighting, detailed Indian environment. "
-            "No text, no subtitles, no logo, no watermark."
+            "Keep each named character visually distinct. Preserve the mother's face, age, "
+            "hairstyle and green saree from the supplied mother reference image wherever the mother appears. "
+            "Do not replace, duplicate or omit any character explicitly required in this scene. "
+            "Natural skin texture, realistic anatomy, normal neck length, balanced head-to-body proportions, "
+            "visible shoulders and hands, cinematic natural lighting. "
+            "No text, subtitles, logo, watermark, collage or extra people."
         )
 
         motion_prompt = (
-            f"Animate the scene naturally. Action: {action}. "
-            f"Emotion: {emotion}. Story context: {text}. "
-            "Show realistic eye movement, breathing, subtle "
-            "hand gestures, natural body movement and "
-            "controlled cinematic camera motion. "
-            "Maintain stable character identity and smooth motion."
+            f"Animate the scene naturally. Action: {action}. Emotion: {emotion}. "
+            f"Location: {location}. Story context: {text}. "
+            "Use natural eye movement, breathing, subtle gestures and controlled camera motion. "
+            "Keep the same character identities and clothing throughout the story."
         )
 
-        duration = max(
-            3,
-            min(10, round(len(text.split()) / 2.5))
-        )
-
-        scene = {
+        duration = max(3, min(10, round(len(text.split()) / 2.5)))
+        scenes.append({
             "scene_id": str(uuid.uuid4()),
             "scene_number": index,
             "scene_text": text,
             "duration_seconds": duration,
-            "characters": character,
+            "characters": scene_character_text,
+            "character_ids": scene_character_ids,
             "action": action,
             "emotion": emotion,
-            "location": "To be identified by AI",
+            "location": location,
             "camera_direction": camera_direction,
             "dialogue_or_voiceover": text,
             "image_prompt": prompt,
@@ -250,31 +244,24 @@ def create_scene_plan(data: SceneRequest):
             "video_status": "not_generated",
             "image_url": None,
             "video_url": None
-        }
-
-        scenes.append(scene)
+        })
 
     job = {
         "job_id": job_id,
         "status": "planned",
-        "planner_type": "rule_based_v2_2",
+        "planner_type": "rule_based_v3_character_scene",
         "language": data.language,
         "video_format": data.video_format,
         "visual_style": data.visual_style,
         "target_duration": data.target_duration,
-        "character_description": character,
+        "character_description": character_summary,
+        "character_profiles": profiles,
         "total_scenes": len(scenes),
         "scenes": scenes,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
-
     SCENE_JOBS[job_id] = job
-
-    return {
-        "success": True,
-        "message": "Scene plan created successfully",
-        "job": job
-    }
+    return {"success": True, "message": "Scene plan created successfully", "job": job}
 
 
 @router.post("/plan")
@@ -284,24 +271,12 @@ def plan_scenes(data: SceneRequest):
 
 @router.get("/jobs")
 def get_scene_jobs():
-    return {
-        "success": True,
-        "total_jobs": len(SCENE_JOBS),
-        "jobs": list(SCENE_JOBS.values())
-    }
+    return {"success": True, "total_jobs": len(SCENE_JOBS), "jobs": list(SCENE_JOBS.values())}
 
 
 @router.get("/jobs/{job_id}")
 def get_scene_job(job_id: str):
     job = SCENE_JOBS.get(job_id)
-
     if not job:
-        raise HTTPException(
-            status_code=404,
-            detail="Scene job not found"
-        )
-
-    return {
-        "success": True,
-        "job": job
-    }
+        raise HTTPException(status_code=404, detail="Scene job not found")
+    return {"success": True, "job": job}
