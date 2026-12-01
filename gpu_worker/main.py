@@ -40,7 +40,7 @@ class ImageRequest(BaseModel):
     width: int = Field(default=576, ge=256, le=1024)
     height: int = Field(default=1024, ge=256, le=1536)
     steps: int = Field(default=4, ge=1, le=8)
-    guidance_scale: float = Field(default=0.0, ge=0.0, le=10.0)
+    guidance_scale: float = Field(default=2.0, ge=0.0, le=10.0)
     seed: int = -1
     reference_image_base64: Optional[str] = None
     strength: float = Field(default=0.62, ge=0.2, le=0.9)
