@@ -60,9 +60,9 @@ def detect_characters(script: str, supplied_description: str) -> Dict[str, str]:
     father_terms = ["पिता", "पापा", "बाबा", "वडील", "father", "dad"]
     son_terms = ["बेटा", "मुलगा", "son"]
     if any(term in s for term in mother_terms):
-        profiles["mother"] = base or "Indian mother, appearance and age as described by the story"
+        profiles["mother"] = base or "A middle-aged Indian mother with mature facial features, subtle natural smile lines, long dark hair tied back, wearing the same simple green saree with a muted border in every scene"
     if any(term in s for term in daughter_terms):
-        profiles["daughter"] = "Daughter; age, clothing and appearance are not specified by the script, so use a natural age-appropriate Indian appearance"
+        profiles["daughter"] = "A young adult Indian daughter, visibly younger than her mother, with a youthful face, long dark hair, wearing the same simple light-blue kurta and white dupatta in every scene"
     if any(term in s for term in father_terms):
         profiles["father"] = "Indian father; age, clothing and appearance are not specified by the script"
     if any(term in s for term in son_terms):
@@ -116,7 +116,9 @@ def detect_action(text: str) -> str:
     rules = [
         ("reunion_hug", ["गले लगा", "गले मिली", "लिपट", "hug", "reunited", "गले लगकर"]),
         ("welcoming_at_door", ["लौटी", "लौटा", "घर आई", "घर आया", "घर लौटी", "घर लौटा", "returned home"]),
-        ("waiting", ["इंतजार", "प्रतीक्षा", "वाट पाह", "waiting"]),
+        ("waiting", ["इंतजार", "इंतज़ार", "प्रतीक्षा", "वाट पाह", "राह देख", "देखती थी", "देखती रहती", "दरवाज़े की तरफ", "दरवाजे की तरफ", "waiting"]),
+        ("daughter_busy_growing_up", ["बड़ी हो गई", "बड़ी हो गयी", "अपनी दुनिया में व्यस्त", "busy with her own life"]),
+        ("reflective_mother", ["बच्चे कभी बड़े नहीं होते", "कभी बड़े नहीं होते", "माँ के लिए बच्चे", "मां के लिए बच्चे"]),
         ("writing", ["पत्र लिख", "लिहिते", "writes a letter", "writing a letter"]),
         ("sitting", ["बैठी", "बैठता", "बैठकर", "बसली", "बसतो", "sits", "sitting"]),
         ("walking", ["चलती", "चला", "गई", "गया", "चालली", "गेली", "walking", "walks"]),
@@ -142,7 +144,7 @@ def detect_location(text: str, action: str) -> str:
     if any(x in s for x in ["बगीचा", "गार्डन", "garden", "पार्क", "park"]):
         return "A garden or park"
     if action == "waiting":
-        return "Inside the family home, near the entrance, looking toward the doorway"
+        return "Inside a modest Indian family home, beside the front doorway, looking out toward the lane"
     if action == "reunion_hug":
         return "At the entrance of the family home"
     return "A story-appropriate Indian home or environment; exact location is not specified"
@@ -155,12 +157,27 @@ def scene_composition(action: str, location: str):
             "looking toward the doorway, hands naturally visible, doorway and part of the room visible. "
             "Do not use a close-up portrait."
         ), "Medium-wide eye-level shot, three-quarter view"
+    if action == "daughter_busy_growing_up":
+        return (
+            "Show only the young adult daughter, visibly walking with purpose along a real street, "
+            "full or three-quarter body, natural walking stride, background environment clearly visible. "
+            "This must not be a static portrait."
+        ), "Three-quarter full-body street-level tracking shot"
+    if action == "reflective_mother":
+        return (
+            "Show only the mother in a quiet emotional moment near the doorway, looking toward the "
+            "empty entrance with a gentle reflective expression; medium-wide environmental framing."
+        ), "Medium-wide profile shot with doorway visible"
     if action in ("welcoming_at_door", "reunion_hug"):
         return (
             "Show both mother and daughter together in the same frame at the home entrance. "
             "For a reunion, show a warm natural embrace with both faces and upper bodies visible; "
             "the daughter must be clearly visible, not omitted or hidden behind the mother."
         ), "Medium-wide two-person eye-level shot"
+    if action == "daughter_busy_growing_up":
+        return "A young adult Indian woman in her own everyday world, outside on a quiet urban street, natural lived-in surroundings"
+    if action == "reflective_mother":
+        return "Inside the family home, the mother in a quiet reflective moment near a family doorway"
     if action == "walking":
         return (
             "Three-quarter or full-body environmental shot showing the subject walking, "
@@ -210,8 +227,8 @@ def create_scene_plan(data: SceneRequest):
             f"Visible action: {action}. Location: {location}. "
             f"Required composition: {composition}. Emotion: {emotion}. "
             f"Visual style: {data.visual_style}. "
-            "Keep each named character visually distinct. Preserve the mother's face, age, "
-            "hairstyle and green saree from the supplied mother reference image wherever the mother appears. "
+            "Keep each named character visually distinct. The mother must look middle-aged and wear the same green saree; "
+            "the daughter must look like a young adult, clearly younger than the mother, and wear the same light-blue kurta. "
             "Do not replace, duplicate or omit any character explicitly required in this scene. "
             "Natural skin texture, realistic anatomy, normal neck length, balanced head-to-body proportions, "
             "visible shoulders and hands, cinematic natural lighting. "
