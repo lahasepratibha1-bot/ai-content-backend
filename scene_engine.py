@@ -147,6 +147,10 @@ def detect_location(text: str, action: str) -> str:
         return "Inside a modest Indian family home, beside the front doorway, looking out toward the lane"
     if action == "reunion_hug":
         return "At the entrance of the family home"
+    if action == "daughter_busy_growing_up":
+        return "A quiet urban street where the young adult daughter is walking"
+    if action == "reflective_mother":
+        return "Inside the family home, near the front doorway"
     return "A story-appropriate Indian home or environment; exact location is not specified"
 
 
@@ -168,16 +172,17 @@ def scene_composition(action: str, location: str):
             "Show only the mother in a quiet emotional moment near the doorway, looking toward the "
             "empty entrance with a gentle reflective expression; medium-wide environmental framing."
         ), "Medium-wide profile shot with doorway visible"
-    if action in ("welcoming_at_door", "reunion_hug"):
+    if action == "welcoming_at_door":
         return (
-            "Show both mother and daughter together in the same frame at the home entrance. "
-            "For a reunion, show a warm natural embrace with both faces and upper bodies visible; "
-            "the daughter must be clearly visible, not omitted or hidden behind the mother."
+            "Show the daughter arriving from outside and the mother welcoming her at the open front door. "
+            "Both full upper bodies and the doorway must be visible; make the arrival action unmistakable."
+        ), "Medium-wide two-person eye-level doorway shot"
+    if action == "reunion_hug":
+        return (
+            "Show the mother and daughter actually embracing each other at the home entrance. "
+            "Both arms must visibly wrap around each other; both faces and upper bodies remain visible. "
+            "This must be a real hug, not two people standing side by side."
         ), "Medium-wide two-person eye-level shot"
-    if action == "daughter_busy_growing_up":
-        return "A young adult Indian woman in her own everyday world, outside on a quiet urban street, natural lived-in surroundings"
-    if action == "reflective_mother":
-        return "Inside the family home, the mother in a quiet reflective moment near a family doorway"
     if action == "walking":
         return (
             "Three-quarter or full-body environmental shot showing the subject walking, "
