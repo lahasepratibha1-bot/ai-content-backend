@@ -228,7 +228,7 @@ def create_scene_plan(data: SceneRequest):
             f"Photorealistic live-action Indian cinematic scene, {ratio}, scene {index}. "
             f"Story moment: {text}. "
             f"Characters visible in this scene: {scene_character_text}. "
-            f"Character continuity reference: {character_summary}. "
+            f"Character appearance guide for this scene only: {scene_character_text}. "
             f"Visible action: {action}. Location: {location}. "
             f"Required composition: {composition}. Emotion: {emotion}. "
             f"Visual style: {data.visual_style}. "
