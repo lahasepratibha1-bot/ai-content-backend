@@ -167,8 +167,9 @@ def scene_composition(action: str, location: str):
         ), "Three-quarter full-body street-level tracking shot"
     if action == "reflective_mother":
         return (
-            "Only the middle-aged mother alone just inside her modest home, wearing a plain green cotton saree, "
-            "looking toward the open doorway with a peaceful emotional smile; simple interior visible, medium-wide candid shot."
+            "Only one Indian woman about 50 years old, clearly middle-aged and not elderly, alone just inside her modest home, "
+            "wearing a plain bottle-green cotton saree, looking toward the open doorway with a peaceful emotional smile; "
+            "her arms and hands are empty, she is not holding a child; simple interior visible, medium-wide candid shot."
         ), "Medium-wide profile shot with doorway visible"
     if action == "welcoming_at_door":
         return (
