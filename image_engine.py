@@ -92,18 +92,26 @@ def generate_scene_images(job_id: str, data: ImageRequest):
         completed = 0
         for scene in job["scenes"]:
             scene["image_status"] = "processing"
+            action = scene.get("action", "")
+            # Keep exclusions aligned with this specific story: it is an ordinary
+            # mother-daughter reunion, not a wedding, religious ceremony or crowd scene.
+            scene_negative = (
+                "wedding, bride, groom, bridal lehenga, bridal saree, mandap, baraat, "
+                "wedding guests, wedding garland, religious ceremony, puja, temple ritual, "
+                "royal costume, historical costume, crowd, group portrait, unrelated man, "
+                "unrelated woman, child, extra person, duplicate person, collage, split screen, "
+                "poster, typography, letters, subtitles, logo, watermark, cartoon, illustration, "
+                "painting, CGI, plastic skin, deformed hands, extra fingers, extra limbs, "
+                "distorted face, bad anatomy, blurry, low quality"
+            )
             payload = {
                 "prompt": scene["image_prompt"],
-                "negative_prompt": (
-                    "same pose as previous scene, close-up portrait, beauty portrait, "
-                    "static two-person portrait, collage, multiple panels, cartoon, illustration, "
-                    "painting, CGI, plastic skin, deformed hands, extra fingers, duplicate people, "
-                    "extra limbs, distorted face, bad anatomy, cropped body, blurry, low quality, "
-                    "text, subtitles, logo, watermark"
-                ),
+                "negative_prompt": scene_negative,
                 "width": data.width,
                 "height": data.height,
                 "steps": 4,
+                # SDXL Turbo is distilled for very low CFG; retain its validated
+                # setting rather than changing sampler behavior without a GPU test.
                 "guidance_scale": 0.0,
                 # A distinct deterministic seed per scene; no shared img2img reference.
                 "seed": 20261202 + int(scene.get("scene_number", completed + 1)),
@@ -121,10 +129,12 @@ def generate_scene_images(job_id: str, data: ImageRequest):
         job["images_generated"] = completed
         job["image_provider"] = "existing_gpu_worker"
         job["image_generation_mode"] = "scene_specific_text_to_image"
+        job["image_generation_model_settings"] = {"steps": 4, "guidance_scale": 0.0, "model": "stabilityai/sdxl-turbo"}
         job["character_consistency_note"] = (
-            "Each scene is generated independently to preserve its action and composition. "
-            "The current GPU worker does not yet support multi-character reference conditioning, "
-            "so exact face identity across scenes is not guaranteed."
+            "Each scene is generated independently with a scene-specific action-first prompt. "
+            "The current SDXL Turbo worker is a fast low-step model and may not obey complex prompts reliably. "
+            "Negative prompts are sent, but guidance_scale=0 is retained for the validated Turbo configuration; "
+            "negative conditioning may therefore have limited effect. Exact face identity across scenes is not guaranteed."
         )
         return {
             "success": True,
