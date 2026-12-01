@@ -224,12 +224,26 @@ def create_scene_plan(data: SceneRequest):
         # SDXL's text encoders have a short context window. Keep the actual image
         # prompt compact and put the subject/action/composition first so it is not
         # truncated before the model sees the important instructions.
+        # The character profiles must be present in the actual prompt sent to SDXL.
+        # Keep these descriptors short so the subject and action remain within the
+        # text encoder's context window.
+        character_look = []
+        if "mother" in scene_character_ids:
+            character_look.append(
+                "Mother: Indian woman about 50 years old, mature but not elderly, "
+                "dark hair in a low bun, plain bottle-green cotton saree, minimal jewelry"
+            )
+        if "daughter" in scene_character_ids:
+            character_look.append(
+                "Daughter: Indian woman about 24 years old, clearly younger adult, "
+                "long dark hair, light-blue cotton kurta and white dupatta"
+            )
         prompt = (
-            f"Photorealistic candid documentary photo, present-day India, {ratio}. "
+            f"Photorealistic candid photo, contemporary India, {ratio}. "
             f"{composition} "
-            "Natural practical light, realistic faces and anatomy, everyday family moment. "
-            "No wedding, bride, groom, ceremony, mandap, temple, crowd, extra people, "
-            "royal costume, poster, text, logo or watermark."
+            f"Character appearance: {'; '.join(character_look)}. "
+            "Correct number of women, realistic age difference, natural skin and anatomy, "
+            "ordinary family moment, natural light. No text, logo or watermark."
         )
 
         motion_prompt = (
