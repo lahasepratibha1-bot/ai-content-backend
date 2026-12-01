@@ -60,9 +60,9 @@ def detect_characters(script: str, supplied_description: str) -> Dict[str, str]:
     father_terms = ["पिता", "पापा", "बाबा", "वडील", "father", "dad"]
     son_terms = ["बेटा", "मुलगा", "son"]
     if any(term in s for term in mother_terms):
-        profiles["mother"] = base or "A middle-aged Indian mother with mature facial features, subtle natural smile lines, long dark hair tied back, wearing the same simple green saree with a muted border in every scene"
+        profiles["mother"] = base or "A 48-52 year old contemporary Indian mother, mature face with subtle smile lines, dark hair tied in a simple low bun, wearing a plain everyday bottle-green cotton saree with a narrow border, minimal jewelry, no bridal styling"
     if any(term in s for term in daughter_terms):
-        profiles["daughter"] = "A young adult Indian daughter, visibly younger than her mother, with a youthful face, long dark hair, wearing the same simple light-blue kurta and white dupatta in every scene"
+        profiles["daughter"] = "A 22-25 year old contemporary Indian daughter, clearly younger than her mother, youthful face, long dark hair, wearing an everyday light-blue cotton kurta and simple white dupatta, minimal jewelry, no bridal styling"
     if any(term in s for term in father_terms):
         profiles["father"] = "Indian father; age, clothing and appearance are not specified by the script"
     if any(term in s for term in son_terms):
@@ -157,31 +157,37 @@ def detect_location(text: str, action: str) -> str:
 def scene_composition(action: str, location: str):
     if action == "waiting":
         return (
-            "Medium-wide environmental shot of the mother waiting near the home entrance, "
-            "looking toward the doorway, hands naturally visible, doorway and part of the room visible. "
-            "Do not use a close-up portrait."
+            "ONE woman only: the middle-aged mother stands alone INSIDE her ordinary modest modern Indian home, "
+            "beside the open front door, quietly looking out through the doorway toward the empty lane. "
+            "Show the door frame, simple lived-in interior and some of her full body. Candid everyday moment, "
+            "not a posed portrait. No other person is present."
         ), "Medium-wide eye-level shot, three-quarter view"
     if action == "daughter_busy_growing_up":
         return (
-            "Show only the young adult daughter, visibly walking with purpose along a real street, "
-            "full or three-quarter body, natural walking stride, background environment clearly visible. "
-            "This must not be a static portrait."
+            "ONE young adult woman only: the daughter walks alone along an ordinary present-day Indian residential street, "
+            "wearing a light-blue everyday kurta and white dupatta, carrying a simple shoulder bag, looking ahead, "
+            "captured mid-stride in a full-body candid street photograph. Modern homes and parked scooters in background. "
+            "No wedding clothes, no ceremony, no other people."
         ), "Three-quarter full-body street-level tracking shot"
     if action == "reflective_mother":
         return (
-            "Show only the mother in a quiet emotional moment near the doorway, looking toward the "
-            "empty entrance with a gentle reflective expression; medium-wide environmental framing."
+            "ONE woman only: the middle-aged mother in her plain bottle-green cotton saree stands alone just inside her home "
+            "after the reunion, looking toward the doorway with a peaceful emotional smile. Show the open doorway and "
+            "ordinary home interior in a medium-wide candid frame. No daughter or other person visible."
         ), "Medium-wide profile shot with doorway visible"
     if action == "welcoming_at_door":
         return (
-            "Show the daughter arriving from outside and the mother welcoming her at the open front door. "
-            "Both full upper bodies and the doorway must be visible; make the arrival action unmistakable."
+            "EXACTLY TWO women, and no one else: the young adult daughter in a light-blue everyday kurta and white dupatta "
+            "has just arrived from the lane and is stepping through the open front door; her middle-aged mother in a "
+            "plain bottle-green cotton saree stands inside, turning toward her with a surprised welcoming expression. "
+            "Show the doorway and both women from knees up. Contemporary ordinary Indian home, candid real-life moment."
         ), "Medium-wide two-person eye-level doorway shot"
     if action == "reunion_hug":
         return (
-            "Show the mother and daughter actually embracing each other at the home entrance. "
-            "Both arms must visibly wrap around each other; both faces and upper bodies remain visible. "
-            "This must be a real hug, not two people standing side by side."
+            "EXACTLY TWO women, and no one else: the middle-aged mother in a plain bottle-green cotton saree and her "
+            "young adult daughter in a light-blue kurta and white dupatta are actually hugging tightly at the open home door. "
+            "Both pairs of arms visibly wrap around each other; show the embrace clearly from a three-quarter side angle, "
+            "both faces partly visible and upper bodies visible. This is an intimate everyday family reunion, not a ceremony."
         ), "Medium-wide two-person eye-level shot"
     if action == "walking":
         return (
@@ -225,19 +231,16 @@ def create_scene_plan(data: SceneRequest):
         composition, camera_direction = scene_composition(action, location)
 
         prompt = (
-            f"Photorealistic live-action Indian cinematic scene, {ratio}, scene {index}. "
-            f"Story moment: {text}. "
-            f"Characters visible in this scene: {scene_character_text}. "
-            f"Character appearance guide for this scene only: {scene_character_text}. "
-            f"Visible action: {action}. Location: {location}. "
-            f"Required composition: {composition}. Emotion: {emotion}. "
-            f"Visual style: {data.visual_style}. "
-            "Keep each named character visually distinct. The mother must look middle-aged and wear the same green saree; "
-            "the daughter must look like a young adult, clearly younger than the mother, and wear the same light-blue kurta. "
-            "Do not replace, duplicate or omit any character explicitly required in this scene. "
-            "Natural skin texture, realistic anatomy, normal neck length, balanced head-to-body proportions, "
-            "visible shoulders and hands, cinematic natural lighting. "
-            "No text, subtitles, logo, watermark, collage or extra people."
+            f"Photorealistic candid live-action photograph, contemporary everyday India, {ratio}. "
+            f"Scene {index}. Main action: {action}. {composition} "
+            f"People in frame: {scene_character_text}. "
+            f"Setting: {location}. Story context: {text}. "
+            "Natural documentary film still, ordinary present-day home or street, realistic practical lighting, "
+            "natural skin texture, believable anatomy, unposed body language. "
+            "Only show the people explicitly listed for this scene; do not add anyone else. "
+            "No wedding, no bride, no groom, no mandap, no temple, no religious or family ceremony, "
+            "no royal or historical costumes, no crowd, no children, no men unless explicitly listed, "
+            "no heavy bridal jewelry, no poster, no typography, no text, no logo, no watermark."
         )
 
         motion_prompt = (
