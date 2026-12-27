@@ -1,4 +1,4 @@
-"""Backend client for the upgraded GPU worker's LTX text-to-video endpoint."""
+"""Backend client for the GPU worker's Wan2.1 T2V 1.3B text-to-video endpoint."""
 import base64
 import os
 from pathlib import Path
@@ -39,9 +39,9 @@ def video_worker_health():
 
 
 def _frame_count(seconds: float, fps: int = 24) -> int:
-    # LTX-Video temporal length is conventionally 8n+1; keep clips short for VRAM.
+    # Wan2.1 examples export at 16 fps. Keep clips short for T4 VRAM.
     target = max(2.0, min(6.0, seconds))
-    choices = [(49, 49 / fps), (73, 73 / fps), (97, 97 / fps), (121, 121 / fps), (145, 145 / fps)]
+    choices = [(33, 33 / 16), (49, 49 / 16), (65, 65 / 16), (81, 81 / 16), (97, 97 / 16)]
     return min(choices, key=lambda x: abs(x[1] - target))[0]
 
 
@@ -79,12 +79,12 @@ def generate_scene_videos(job_id: str, scene_job: Dict[str, Any], total_audio_du
         payload = {
             "prompt": _prompt(scene, scene_job.get("video_format", "shorts"), scene_job.get("visual_style", "cinematic natural lighting")),
             "negative_prompt": "cartoon, anime, illustration, plastic skin, deformed face, extra fingers, extra limbs, flicker, jitter, abrupt camera shake, text, captions, watermark",
-            "width": 512 if scene_job.get("video_format") == "shorts" else 896,
-            "height": 896 if scene_job.get("video_format") == "shorts" else 512,
+            "width": 480 if scene_job.get("video_format") == "shorts" else 832,
+            "height": 832 if scene_job.get("video_format") == "shorts" else 480,
             "num_frames": _frame_count(target),
-            "fps": 24,
+            "fps": 16,
             "steps": int(os.getenv("VIDEO_INFERENCE_STEPS", "30")),
-            "guidance_scale": 3.0,
+            "guidance_scale": 5.0,
             "seed": int(os.getenv("VIDEO_BASE_SEED", "20261105")) + index,
         }
         try:
