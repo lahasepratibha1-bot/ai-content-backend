@@ -116,9 +116,10 @@ def load_image_models():
 
 
 def load_image_to_image_model():
-    global image_to_image_pipe
-    if image_to_image_pipe is not None:
+    global image_pipe, image_to_image_pipe, video_pipe, active_model
+    if active_model == "image" and image_to_image_pipe is not None:
         return
+    clear_models()
     dtype = torch.float16 if DEVICE == "cuda" else torch.float32
     pipe = AutoPipelineForImage2Image.from_pretrained(
         IMAGE_MODEL_ID, torch_dtype=dtype, use_safetensors=True
@@ -129,6 +130,7 @@ def load_image_to_image_model():
     else:
         pipe.to(DEVICE)
     image_to_image_pipe = pipe
+    active_model = "image"
 
 
 def load_video_model():
@@ -162,7 +164,7 @@ def health():
         "video_model": VIDEO_MODEL_ID,
         "active_model": active_model,
         "models_loaded": {
-            "image": image_pipe is not None,
+            "image": image_pipe is not None or image_to_image_pipe is not None,
             "video": video_pipe is not None,
         },
         **info,
@@ -175,11 +177,13 @@ def generate_image(data: ImageRequest, authorization: Optional[str] = Header(def
     auth(authorization)
     with model_lock:
         try:
-            load_image_models()
+            if data.reference_image_base64:
+                load_image_to_image_model()
+            else:
+                load_image_models()
             gen = torch.Generator(device=DEVICE).manual_seed(data.seed) if data.seed >= 0 else None
             with torch.inference_mode():
                 if data.reference_image_base64:
-                    load_image_to_image_model()
                     from PIL import Image
                     import io
                     raw = base64.b64decode(data.reference_image_base64)
