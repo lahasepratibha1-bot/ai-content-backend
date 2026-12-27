@@ -15,7 +15,7 @@ from typing import Optional
 
 import torch
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from diffusers import AutoPipelineForText2Image, AutoPipelineForImage2Image
 from diffusers.utils import export_to_video
 
@@ -55,6 +55,20 @@ class VideoRequest(BaseModel):
     steps: int = Field(default=30, ge=8, le=50)
     guidance_scale: float = Field(default=3.0, ge=1.0, le=5.0)
     seed: int = -1
+
+    @field_validator("num_frames")
+    @classmethod
+    def validate_wan_frame_count(cls, value):
+        if (value - 1) % 4 != 0:
+            raise ValueError("num_frames must satisfy (num_frames - 1) % 4 == 0 for Wan2.1.")
+        return value
+
+    @field_validator("width", "height")
+    @classmethod
+    def validate_dimensions_multiple_of_16(cls, value):
+        if value % 16 != 0:
+            raise ValueError("width and height must be multiples of 16 for Wan2.1.")
+        return value
 
 
 def auth(value):
@@ -175,9 +189,10 @@ def health():
         "status": "healthy",
         "version": "4.1.0",
         "image_model": IMAGE_MODEL_ID,
-        "image_generation_available": torch.cuda.is_available(),
-        "image_to_image_available": torch.cuda.is_available(),
-        "video_generation_available": bool(info.get("video_generation_supported")),
+        "image_generation_supported": torch.cuda.is_available(),
+        "image_to_image_supported": torch.cuda.is_available(),
+        "video_generation_supported": bool(info.get("video_generation_supported")),
+        "video_generation_available": video_pipe is not None,
         "video_model": VIDEO_MODEL_ID,
         "active_model": active_model,
         "models_loaded": {
