@@ -30,12 +30,23 @@ def test_short_prompt_is_preserved():
     assert main.fit_prompt_to_sdxl(prompt, pipe) == prompt
 
 
+def test_wan_video_request_rejects_invalid_frame_count_and_dimensions():
+    from pydantic import ValidationError
+    import pytest
+    with pytest.raises(ValidationError):
+        main.VideoRequest(prompt="A moving cinematic scene", num_frames=34)
+    with pytest.raises(ValidationError):
+        main.VideoRequest(prompt="A moving cinematic scene", width=481, height=832)
+    valid = main.VideoRequest(prompt="A moving cinematic scene", width=480, height=832, num_frames=33)
+    assert valid.num_frames == 33
+
+
 def test_health_reports_gpu_capability_separately_from_loaded_models():
     info = main.health()
     assert info["status"] == "healthy"
-    assert "image_generation_available" in info
+    assert "image_generation_supported" in info
     assert "video_generation_supported" in info
-    assert "video_generation_available" in info
+    assert info["video_generation_available"] is False
     assert info["video_model"] == main.VIDEO_MODEL_ID
     assert info["models_loaded"]["image"] is False
     assert info["models_loaded"]["video"] is False
@@ -45,4 +56,5 @@ if __name__ == "__main__":
     test_prompt_is_explicitly_limited_to_77_tokens()
     test_short_prompt_is_preserved()
     test_health_reports_gpu_capability_separately_from_loaded_models()
+    test_wan_video_request_rejects_invalid_frame_count_and_dimensions()
     print("PASS: prompt context and worker health contract tests")
