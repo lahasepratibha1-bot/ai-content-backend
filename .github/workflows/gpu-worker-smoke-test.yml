@@ -6,6 +6,10 @@ on:
       - v2-testing
     paths:
       - "gpu_worker/**"
+      - "main.py"
+      - "scene_engine.py"
+      - "image_engine.py"
+      - "video_engine.py"
       - ".github/workflows/gpu-worker-smoke-test.yml"
   workflow_dispatch:
 
