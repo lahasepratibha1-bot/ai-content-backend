@@ -211,16 +211,6 @@ def create_scene_plan(data: SceneRequest):
     character_summary = "; ".join(f"{name}: {description}" for name, description in profiles.items())
     ratio = "9:16 vertical portrait" if data.video_format == "shorts" else "16:9 horizontal landscape"
     scenes = []
-    # Allocate requested runtime by narration length; do not silently return a
-    # short plan when the caller requested a longer target duration.
-    word_weights = [max(1, len(text.split())) for text in texts]
-    total_weight = sum(word_weights)
-    raw_durations = [data.target_duration * weight / total_weight for weight in word_weights]
-    rounded_durations = [round(value, 1) for value in raw_durations]
-    if rounded_durations:
-        rounded_durations[-1] = round(
-            data.target_duration - sum(rounded_durations[:-1]), 1
-        )
 
     for index, text in enumerate(texts, start=1):
         action = detect_action(text)
@@ -264,7 +254,7 @@ def create_scene_plan(data: SceneRequest):
             "Keep the same character identities and clothing throughout the story."
         )
 
-        duration = rounded_durations[index - 1]
+        duration = max(3, min(10, round(len(text.split()) / 2.5)))
         scenes.append({
             "scene_id": str(uuid.uuid4()),
             "scene_number": index,
