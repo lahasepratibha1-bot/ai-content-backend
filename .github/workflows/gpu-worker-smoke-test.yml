@@ -40,6 +40,13 @@ jobs:
         run: |
           docker run --rm -v "${{ github.workspace }}/gpu_worker/pipeline_contract_test.py:/app/pipeline_contract_test.py:ro" viralverse-gpu-worker:ci python /app/pipeline_contract_test.py
 
+      - name: Run Wan clip timing regression tests
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/video_engine.py:/app/video_engine.py:ro" \
+            -v "${{ github.workspace }}/gpu_worker/video_engine_contract_test.py:/app/video_engine_contract_test.py:ro" \
+            viralverse-gpu-worker:ci python /app/video_engine_contract_test.py
+
       - name: Run scene planner regression tests
         run: |
           docker run --rm \
