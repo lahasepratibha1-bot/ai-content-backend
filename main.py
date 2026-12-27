@@ -241,6 +241,56 @@ def audio_duration(path):
     )
 
 
+
+def validate_rendered_video(path, expected_duration):
+    """Fail the job unless the final MP4 contains video and audio of the expected length."""
+    path = Path(path)
+    if not path.is_file():
+        raise RuntimeError("Final render did not create an MP4 file.")
+    if path.stat().st_size < 1000:
+        raise RuntimeError("Final MP4 is unexpectedly small or empty.")
+    with path.open("rb") as handle:
+        header = handle.read(12)
+    if len(header) < 8 or header[4:8] != b"ftyp":
+        raise RuntimeError("Final render is not a valid MP4 container.")
+
+    probe = subprocess.run(
+        [FFMPEG, "-i", str(path), "-hide_banner"],
+        capture_output=True,
+        text=True,
+    )
+    details = probe.stderr or ""
+    if "Video:" not in details:
+        raise RuntimeError("Final MP4 has no readable video stream.")
+    if "Audio:" not in details:
+        raise RuntimeError("Final MP4 has no readable audio stream.")
+
+    match = re.search(r"Duration: (\\d+):(\\d+):(\\d+)\\.(\\d+)", details)
+    if not match:
+        raise RuntimeError("Could not verify final MP4 duration.")
+    hours, minutes, seconds, fraction = match.groups()
+    actual_duration = (
+        int(hours) * 3600
+        + int(minutes) * 60
+        + int(seconds)
+        + int(fraction) / (10 ** len(fraction))
+    )
+    tolerance = max(0.75, expected_duration * 0.03)
+    if abs(actual_duration - expected_duration) > tolerance:
+        raise RuntimeError(
+            f"Final MP4 duration mismatch: expected {expected_duration:.2f}s, "
+            f"received {actual_duration:.2f}s (tolerance {tolerance:.2f}s)."
+        )
+    return {
+        "path": str(path),
+        "size_bytes": path.stat().st_size,
+        "duration_seconds": actual_duration,
+        "has_video": True,
+        "has_audio": True,
+    }
+
+
+
 def make_speech(
     text,
     language,
@@ -553,6 +603,10 @@ def render_video(job_id, data):
             raise RuntimeError(
                 "render_mode must be cinematic or slideshow"
             )
+
+        # Do not mark a render complete until the actual MP4 has been checked
+        # for a readable video stream, audio stream, container and duration.
+        validate_rendered_video(OUTPUT_DIR / f"{job_id}.mp4", duration)
 
         update_job(
             job_id,
