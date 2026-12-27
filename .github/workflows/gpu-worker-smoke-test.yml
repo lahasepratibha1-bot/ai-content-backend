@@ -34,7 +34,7 @@ jobs:
 
       - name: Compile worker and GPU smoke test
         run: |
-          docker run --rm viralverse-gpu-worker:ci python -m py_compile /app/main.py /app/gpu_smoke_test.py
+          docker run --rm viralverse-gpu-worker:ci python -m py_compile /app/main.py /app/gpu_smoke_test.py /app/gpu_video_smoke_test.py
 
       - name: Run CPU-only pipeline contract tests
         run: |
