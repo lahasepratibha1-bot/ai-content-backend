@@ -50,7 +50,7 @@ class VideoRequest(BaseModel):
     negative_prompt: str = "low quality, blurry, jittery motion, deformed face, extra limbs, flicker, text, watermark"
     width: int = Field(default=512, ge=320, le=1024)
     height: int = Field(default=896, ge=320, le=1024)
-    num_frames: int = Field(default=97, ge=49, le=145)
+    num_frames: int = Field(default=81, ge=33, le=145)
     fps: int = Field(default=16, ge=8, le=30)
     steps: int = Field(default=30, ge=8, le=50)
     guidance_scale: float = Field(default=3.0, ge=1.0, le=5.0)
