@@ -32,11 +32,16 @@ def test_short_prompt_is_preserved():
 
 def test_wan_video_request_rejects_invalid_frame_count_and_dimensions():
     from pydantic import ValidationError
-    import pytest
-    with pytest.raises(ValidationError):
-        main.VideoRequest(prompt="A moving cinematic scene", num_frames=34)
-    with pytest.raises(ValidationError):
-        main.VideoRequest(prompt="A moving cinematic scene", width=481, height=832)
+    for kwargs in (
+        {"num_frames": 34},
+        {"width": 481, "height": 832},
+    ):
+        try:
+            main.VideoRequest(prompt="A moving cinematic scene", **kwargs)
+        except ValidationError:
+            pass
+        else:
+            raise AssertionError(f"Invalid Wan request was accepted: {kwargs}")
     valid = main.VideoRequest(prompt="A moving cinematic scene", width=480, height=832, num_frames=33)
     assert valid.num_frames == 33
 
