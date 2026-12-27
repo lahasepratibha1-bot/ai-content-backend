@@ -131,8 +131,8 @@ def generate_scene_images(job_id: str, data: ImageRequest):
 
             # Build the two-person anchor from the SAME mother/daughter identity
             # images instead of generating a third unrelated pair of faces.
-            mother_img = Image.open(io.BytesIO(references["mother"])).convert("RGB")
-            daughter_img = Image.open(io.BytesIO(references["daughter"])).convert("RGB")
+            mother_img = Image.open(io.BytesIO(base64.b64decode(references["mother"]))).convert("RGB")
+            daughter_img = Image.open(io.BytesIO(base64.b64decode(references["daughter"]))).convert("RGB")
             mother_img = mother_img.resize((data.width, data.height), Image.Resampling.LANCZOS)
             daughter_img = daughter_img.resize((data.width, data.height), Image.Resampling.LANCZOS)
             duo_canvas = Image.new("RGB", (data.width * 2, data.height), (32, 32, 32))
