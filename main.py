@@ -265,7 +265,7 @@ def validate_rendered_video(path, expected_duration):
     if "Audio:" not in details:
         raise RuntimeError("Final MP4 has no readable audio stream.")
 
-    match = re.search(r"Duration: (\\d+):(\\d+):(\\d+)\\.(\\d+)", details)
+    match = re.search(r"Duration: (\d+):(\d+):(\d+)\.(\d+)", details)
     if not match:
         raise RuntimeError("Could not verify final MP4 duration.")
     hours, minutes, seconds, fraction = match.groups()
