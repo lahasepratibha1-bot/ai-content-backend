@@ -37,8 +37,8 @@ model_lock = threading.Lock()
 class ImageRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=6000)
     negative_prompt: str = ""
-    width: int = Field(default=576, ge=256, le=1024)
-    height: int = Field(default=1024, ge=256, le=1536)
+    width: int = Field(default=512, ge=256, le=1024)
+    height: int = Field(default=768, ge=256, le=1536)
     steps: int = Field(default=4, ge=1, le=8)
     guidance_scale: float = Field(default=0.0, ge=0.0, le=10.0)
     seed: int = -1
