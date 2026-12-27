@@ -183,7 +183,7 @@ def generate_scene_images(job_id: str, data: ImageRequest):
                 "guidance_scale": 1.5,
                 "seed": 20261202 + int(scene.get("scene_number", completed + 1)),
                 "reference_image_base64": reference,
-                "strength": min(data.strength, 0.55) if reference else data.strength,
+                "strength": min(data.strength, 0.4) if reference else data.strength,
             }
             raw = worker_call(payload)
             scene["image_url"] = save_png(
