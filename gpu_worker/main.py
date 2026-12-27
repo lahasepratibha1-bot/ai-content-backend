@@ -11,11 +11,13 @@ import os
 import subprocess
 import threading
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Optional
 
 import torch
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 from diffusers import AutoPipelineForText2Image, AutoPipelineForImage2Image
 from diffusers.utils import export_to_video
@@ -34,6 +36,10 @@ image_to_image_pipe = None
 video_pipe = None
 active_model = "none"
 model_lock = threading.Lock()
+video_jobs = {}
+video_jobs_lock = threading.Lock()
+VIDEO_JOB_DIR = Path(tempfile.gettempdir()) / 'viralverse_video_jobs'
+VIDEO_JOB_DIR.mkdir(parents=True, exist_ok=True)
 
 class ImageRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=6000)
@@ -241,25 +247,82 @@ def generate_image(data: ImageRequest, authorization: Optional[str] = Header(def
             raise HTTPException(500, f"Image generation error: {exc}")
 
 
+def _render_video_bytes(data: VideoRequest):
+    with model_lock:
+        load_video_model()
+        gen = torch.Generator(device="cuda").manual_seed(data.seed) if data.seed >= 0 else None
+        with torch.inference_mode():
+            result = video_pipe(prompt=data.prompt, negative_prompt=data.negative_prompt,
+                width=data.width, height=data.height, num_frames=data.num_frames,
+                num_inference_steps=data.steps, guidance_scale=data.guidance_scale,
+                generator=gen, output_type="pil")
+        frames = result.frames[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            mp4_path = Path(tmp) / "scene.mp4"
+            export_to_video(frames, str(mp4_path), fps=data.fps)
+            video_bytes = mp4_path.read_bytes()
+        return video_bytes, len(frames)
+
+
 @app.post("/generate-video")
 def generate_video(data: VideoRequest, authorization: Optional[str] = Header(default=None)):
+    """Legacy synchronous endpoint retained for backward compatibility."""
     auth(authorization)
-    with model_lock:
-        try:
-            load_video_model()
-            gen = torch.Generator(device="cuda").manual_seed(data.seed) if data.seed >= 0 else None
-            with torch.inference_mode():
-                result = video_pipe(prompt=data.prompt, negative_prompt=data.negative_prompt,
-                    width=data.width, height=data.height, num_frames=data.num_frames,
-                    num_inference_steps=data.steps, guidance_scale=data.guidance_scale,
-                    generator=gen, output_type="pil")
-            frames = result.frames[0]
-            with tempfile.TemporaryDirectory() as tmp:
-                mp4_path = Path(tmp) / "scene.mp4"
-                export_to_video(frames, str(mp4_path), fps=data.fps)
-                video_bytes = mp4_path.read_bytes()
-            return {"success": True, "video_base64": base64.b64encode(video_bytes).decode("utf-8"),
-                    "mime_type": "video/mp4", "frames": len(frames), "fps": data.fps,
-                    "duration_seconds": round(len(frames) / data.fps, 2), "model": VIDEO_MODEL_ID}
-        except Exception as exc:
-            raise HTTPException(500, f"Video generation error: {exc}")
+    try:
+        video_bytes, frame_count = _render_video_bytes(data)
+        return {"success": True, "video_base64": base64.b64encode(video_bytes).decode("utf-8"),
+                "mime_type": "video/mp4", "frames": frame_count, "fps": data.fps,
+                "duration_seconds": round(frame_count / data.fps, 2), "model": VIDEO_MODEL_ID}
+    except Exception as exc:
+        raise HTTPException(500, f"Video generation error: {exc}")
+
+
+def _run_video_job(job_id: str, data: VideoRequest):
+    try:
+        with video_jobs_lock:
+            video_jobs[job_id]["status"] = "processing"
+        video_bytes, frame_count = _render_video_bytes(data)
+        output_path = VIDEO_JOB_DIR / f"{job_id}.mp4"
+        output_path.write_bytes(video_bytes)
+        with video_jobs_lock:
+            video_jobs[job_id].update({"status": "completed", "result_path": str(output_path),
+                "frames": frame_count, "fps": data.fps,
+                "duration_seconds": round(frame_count / data.fps, 2), "model": VIDEO_MODEL_ID})
+    except Exception as exc:
+        with video_jobs_lock:
+            video_jobs[job_id].update({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+
+
+@app.post("/generate-video/jobs")
+def create_video_job(data: VideoRequest, authorization: Optional[str] = Header(default=None)):
+    auth(authorization)
+    job_id = str(uuid.uuid4())
+    with video_jobs_lock:
+        video_jobs[job_id] = {"job_id": job_id, "status": "queued", "error": None}
+    threading.Thread(target=_run_video_job, args=(job_id, data), daemon=True).start()
+    return {"success": True, "job_id": job_id, "status": "queued"}
+
+
+@app.get("/generate-video/jobs/{job_id}")
+def get_video_job_status(job_id: str, authorization: Optional[str] = Header(default=None)):
+    auth(authorization)
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Video worker job not found.")
+        return {k: v for k, v in job.items() if k != "result_path"}
+
+
+@app.get("/generate-video/jobs/{job_id}/result")
+def get_video_job_result(job_id: str, authorization: Optional[str] = Header(default=None)):
+    auth(authorization)
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Video worker job not found.")
+        if job.get("status") != "completed":
+            raise HTTPException(409, "Video worker job is not completed.")
+        result_path = job.get("result_path")
+    if not result_path or not Path(result_path).is_file():
+        raise HTTPException(410, "Generated video file is no longer available.")
+    return FileResponse(result_path, media_type="video/mp4", filename=f"{job_id}.mp4")
