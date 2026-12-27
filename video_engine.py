@@ -14,7 +14,10 @@ TIMEOUT = int(os.getenv("VIDEO_WORKER_TIMEOUT", "900"))
 
 
 def _headers():
-    h = {"Content-Type": "application/json"}
+    # LocalTunnel serves a browser interstitial unless this header is present.
+    # Keep the same bypass behavior as image_engine so health and video POSTs
+    # reach the worker API instead of receiving an HTML reminder page.
+    h = {"Content-Type": "application/json", "bypass-tunnel-reminder": "true"}
     if WORKER_TOKEN:
         h["Authorization"] = f"Bearer {WORKER_TOKEN}"
     return h
