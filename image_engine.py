@@ -129,30 +129,15 @@ def generate_scene_images(job_id: str, data: ImageRequest):
                     ref_bytes, f"{job_id}_reference_{key}.png"
                 )
 
-            # Build the two-person anchor from the SAME mother/daughter identity
-            # images instead of generating a third unrelated pair of faces.
-            mother_img = Image.open(io.BytesIO(base64.b64decode(references["mother"]))).convert("RGB")
-            daughter_img = Image.open(io.BytesIO(base64.b64decode(references["daughter"]))).convert("RGB")
-            mother_img = mother_img.resize((data.width, data.height), Image.Resampling.LANCZOS)
-            daughter_img = daughter_img.resize((data.width, data.height), Image.Resampling.LANCZOS)
-            duo_canvas = Image.new("RGB", (data.width * 2, data.height), (32, 32, 32))
-            duo_canvas.paste(mother_img, (0, 0))
-            duo_canvas.paste(daughter_img, (data.width, 0))
-            duo_image = duo_canvas.resize((data.width, data.height), Image.Resampling.LANCZOS)
-            duo_buffer = io.BytesIO()
-            duo_image.save(duo_buffer, format="PNG")
-            duo_bytes = duo_buffer.getvalue()
-            references["duo"] = base64.b64encode(duo_bytes).decode("utf-8")
-            job["character_reference_urls"]["duo"] = save_png(
-                duo_bytes, f"{job_id}_reference_duo.png"
-            )
 
         completed = 0
         for scene in job["scenes"]:
             scene["image_status"] = "processing"
             ids = set(scene.get("character_ids", []))
-            if ids == {"mother", "daughter"} and "duo" in references:
-                reference = references["duo"]
+            # Use the scene planner's own composition. Avoid conditioning
+            # two-person scenes on a crude side-by-side portrait collage.
+            if ids == {"mother", "daughter"}:
+                reference = None
             elif "mother" in ids and "mother" in references:
                 reference = references["mother"]
             elif "daughter" in ids and "daughter" in references:
@@ -160,30 +145,21 @@ def generate_scene_images(job_id: str, data: ImageRequest):
             else:
                 reference = None
 
-            # Short, action-first prompts stay within SDXL's 77-token CLIP
-            # context. Reusable references carry the clothing/identity details.
-            action = scene.get("action", "")
-            prompt_by_action = {
-                "waiting": "One middle-aged Indian mother in a bottle-green cotton saree, alone, standing inside her home beside the open front door, looking out toward the empty lane, full-body candid cinematic photo, natural daylight, vertical 9:16.",
-                "daughter_busy_growing_up": "One young adult Indian daughter in a light-blue cotton kurta and white dupatta, alone, walking toward camera on a quiet residential lane, full-body candid cinematic photo, natural daylight, vertical 9:16.",
-                "welcoming_at_door": "Exactly two Indian women at a home doorway. The younger daughter in a light-blue kurta and white dupatta has just stepped inside; her middle-aged mother in a bottle-green saree welcomes her. Both faces visible, medium-wide candid photo, vertical 9:16.",
-                "reunion_hug": "Exactly two Indian women, the middle-aged mother in a bottle-green saree and her adult daughter in a light-blue kurta with white dupatta, embracing tightly at the open home doorway, both faces partly visible, medium shot, vertical 9:16.",
-                "reflective_mother": "Only one middle-aged Indian mother age about 50, not elderly, in a bottle-green cotton saree, alone beside her open doorway, looking toward the lane with a gentle emotional expression, hands empty, medium-wide candid photo, vertical 9:16.",
-            }
-            prompt = prompt_by_action.get(
-                action,
-                "Photorealistic candid live-action Indian family scene, natural expression and body language, medium-wide framing, vertical 9:16."
+            prompt = scene.get("image_prompt") or (
+                "Photorealistic candid live-action Indian family scene, natural expression, "
+                "realistic anatomy, medium-wide framing."
             )
+            prompt += " Documentary-style natural light, believable everyday Indian setting."
             payload = {
                 "prompt": prompt,
-                "negative_prompt": "extra people, elderly woman, child, man, wedding, bride, ceremony, crowd, text, watermark, cartoon, deformed face, extra limbs",
+                "negative_prompt": "",
                 "width": data.width,
                 "height": data.height,
                 "steps": 4,
                 "guidance_scale": 0.0,
                 "seed": 20261202 + int(scene.get("scene_number", completed + 1)),
                 "reference_image_base64": reference,
-                "strength": min(data.strength, 0.4) if reference else data.strength,
+                "strength": min(data.strength, 0.3) if reference else data.strength,
             }
             raw = worker_call(payload)
             scene["image_url"] = save_png(
@@ -203,9 +179,9 @@ def generate_scene_images(job_id: str, data: ImageRequest):
             "model": "stabilityai/sdxl-turbo"
         }
         job["character_consistency_note"] = (
-            "Reusable mother, daughter and duo reference images are generated first. "
-            "Each scene is then conditioned on the matching reference using img2img. "
-            "This improves visual continuity but does not guarantee exact face identity."
+            "Separate character references are used for single-character scenes. "
+            "Two-character scenes use the planner composition without a distorted collage reference. "
+            "SDXL Turbo does not guarantee exact face identity across scenes."
         )
         return {
             "success": True,
