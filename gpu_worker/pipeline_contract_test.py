@@ -1,0 +1,46 @@
+"""CPU-only contract tests for prompt fitting and SDXL Turbo request handling."""
+from types import SimpleNamespace
+
+import main
+
+
+class FakeTokenizer:
+    model_max_length = 77
+
+    def __call__(self, prompt, truncation, max_length, add_special_tokens):
+        words = prompt.split()
+        return SimpleNamespace(input_ids=words[:max_length])
+
+    def decode(self, input_ids, skip_special_tokens=True):
+        return " ".join(input_ids)
+
+
+def test_prompt_is_explicitly_limited_to_77_tokens():
+    pipe = SimpleNamespace(tokenizer=FakeTokenizer(), tokenizer_2=FakeTokenizer())
+    prompt = " ".join(f"token{i}" for i in range(130))
+    fitted = main.fit_prompt_to_sdxl(prompt, pipe)
+    assert len(fitted.split()) == 77, len(fitted.split())
+    assert fitted.split()[0] == "token0"
+    assert fitted.split()[-1] == "token76"
+
+
+def test_short_prompt_is_preserved():
+    pipe = SimpleNamespace(tokenizer=FakeTokenizer(), tokenizer_2=FakeTokenizer())
+    prompt = "Indian mother waiting at the front door"
+    assert main.fit_prompt_to_sdxl(prompt, pipe) == prompt
+
+
+def test_health_reports_gpu_capability_separately_from_loaded_models():
+    info = main.health()
+    assert info["status"] == "healthy"
+    assert "image_generation_available" in info
+    assert "video_generation_supported" in info
+    assert info["models_loaded"]["image"] is False
+    assert info["models_loaded"]["video"] is False
+
+
+if __name__ == "__main__":
+    test_prompt_is_explicitly_limited_to_77_tokens()
+    test_short_prompt_is_preserved()
+    test_health_reports_gpu_capability_separately_from_loaded_models()
+    print("PASS: prompt context and worker health contract tests")
