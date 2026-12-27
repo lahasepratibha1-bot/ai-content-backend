@@ -30,6 +30,9 @@ TOKEN = os.getenv("IMAGE_WORKER_TOKEN", "")
 # Wan2.1 T2V 1.3B is documented to run with about 11 GB VRAM using CPU offload.
 # Keep a safety margin on 16 GB-class GPUs; actual generation still requires a GPU smoke test.
 MIN_VIDEO_VRAM_GB = float(os.getenv("MIN_VIDEO_VRAM_GB", "12"))
+# Require headroom at request time as well as sufficient physical VRAM.
+# CPU offload reduces residency but does not eliminate peak allocations.
+MIN_FREE_VIDEO_VRAM_GB = float(os.getenv("MIN_FREE_VIDEO_VRAM_GB", "8"))
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 app = FastAPI(title="Personal AI Video Studio GPU Worker", version="4.0.0")
@@ -139,12 +142,22 @@ def gpu_info():
     free_bytes, total_bytes = torch.cuda.mem_get_info(0)
     total_gb = round(total_bytes / (1024**3), 2)
     free_gb = round(free_bytes / (1024**3), 2)
-    supported = total_gb >= MIN_VIDEO_VRAM_GB
+    total_supported = total_gb >= MIN_VIDEO_VRAM_GB
+    free_supported = free_gb >= MIN_FREE_VIDEO_VRAM_GB
+    supported = total_supported and free_supported
+    if not total_supported:
+        reason = (f"Wan2.1 T2V 1.3B with CPU offload needs at least "
+                  f"{MIN_VIDEO_VRAM_GB} GB total VRAM; this GPU reports {total_gb} GB.")
+    elif not free_supported:
+        reason = (f"Wan2.1 T2V 1.3B needs at least {MIN_FREE_VIDEO_VRAM_GB} GB free VRAM "
+                  f"before loading; this GPU currently has {free_gb} GB free.")
+    else:
+        reason = None
     return {"cuda_available": True, "device": "cuda", "gpu_name": props.name,
             "vram_total_gb": total_gb, "vram_free_gb": free_gb,
             "video_generation_supported": supported,
             "video_model": VIDEO_MODEL_ID if supported else None,
-            "reason": None if supported else f"Wan2.1 T2V 1.3B with CPU offload needs a safety minimum of {MIN_VIDEO_VRAM_GB} GB VRAM; this GPU reports {total_gb} GB."}
+            "reason": reason}
 
 
 def clear_models():
