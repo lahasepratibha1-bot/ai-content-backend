@@ -38,11 +38,28 @@ def video_worker_health():
         return {"success": False, "configured": True, "error": f"GPU worker health check failed: {exc}"}
 
 
-def _frame_count(seconds: float, fps: int = 24) -> int:
-    # Wan2.1 examples export at 16 fps. Keep clips short for T4 VRAM.
-    target = max(2.0, min(6.0, seconds))
-    choices = [(33, 33 / 16), (49, 49 / 16), (65, 65 / 16), (81, 81 / 16), (97, 97 / 16)]
-    return min(choices, key=lambda x: abs(x[1] - target))[0]
+WAN_FPS = 16
+WAN_FRAME_CHOICES = (33, 49, 65, 81, 97)
+WAN_MAX_CLIP_SECONDS = 97 / WAN_FPS
+
+
+def _frame_count(seconds: float, fps: int = WAN_FPS) -> int:
+    """Choose the shortest valid Wan frame count that covers the target duration."""
+    target = max(33 / WAN_FPS, min(WAN_MAX_CLIP_SECONDS, seconds))
+    for frames in WAN_FRAME_CHOICES:
+        if frames / WAN_FPS >= target:
+            return frames
+    return WAN_FRAME_CHOICES[-1]
+
+
+def _split_scene_duration(seconds: float):
+    """Split long scene timings into <=6.1s motion clips instead of freezing a final frame."""
+    target = max(0.1, float(seconds))
+    count = max(1, int((target + WAN_MAX_CLIP_SECONDS - 1e-9) // WAN_MAX_CLIP_SECONDS))
+    # Correct floating-point boundary cases and distribute time evenly.
+    while target / count > WAN_MAX_CLIP_SECONDS:
+        count += 1
+    return [target / count] * count
 
 
 def _prompt(scene: Dict[str, Any], video_format: str, visual_style: str) -> str:
@@ -74,42 +91,50 @@ def generate_scene_videos(job_id: str, scene_job: Dict[str, Any], total_audio_du
     weights = [max(1, len((s.get("scene_text") or "").split())) for s in scenes]
     total_weight = sum(weights)
     generated = []
+    base_seed = int(os.getenv("VIDEO_BASE_SEED", "20261105"))
     for index, (scene, weight) in enumerate(zip(scenes, weights), 1):
         target = total_audio_duration * weight / total_weight
-        payload = {
-            "prompt": _prompt(scene, scene_job.get("video_format", "shorts"), scene_job.get("visual_style", "cinematic natural lighting")),
-            "negative_prompt": "cartoon, anime, illustration, plastic skin, deformed face, extra fingers, extra limbs, flicker, jitter, abrupt camera shake, text, captions, watermark",
-            "width": 480 if scene_job.get("video_format") == "shorts" else 832,
-            "height": 832 if scene_job.get("video_format") == "shorts" else 480,
-            "num_frames": _frame_count(target),
-            "fps": 16,
-            "steps": int(os.getenv("VIDEO_INFERENCE_STEPS", "30")),
-            "guidance_scale": 5.0,
-            "seed": int(os.getenv("VIDEO_BASE_SEED", "20261105")) + index,
-        }
-        try:
-            response = requests.post(WORKER_URL + "/generate-video", json=payload,
-                                     headers=_headers(), timeout=TIMEOUT)
-            response.raise_for_status()
-            body = response.json()
-            if not body.get("success") or not body.get("video_base64"):
-                raise RuntimeError(body.get("error", "Worker returned no video clip."))
+        segment_targets = _split_scene_duration(target)
+        scene_clip_paths = []
+        scene_duration = 0.0
+        for segment_index, segment_target in enumerate(segment_targets, 1):
+            payload = {
+                "prompt": _prompt(scene, scene_job.get("video_format", "shorts"), scene_job.get("visual_style", "cinematic natural lighting")),
+                "negative_prompt": "cartoon, anime, illustration, plastic skin, deformed face, extra fingers, extra limbs, flicker, jitter, abrupt camera shake, text, captions, watermark",
+                "width": 480 if scene_job.get("video_format") == "shorts" else 832,
+                "height": 832 if scene_job.get("video_format") == "shorts" else 480,
+                "num_frames": _frame_count(segment_target),
+                "fps": WAN_FPS,
+                "steps": int(os.getenv("VIDEO_INFERENCE_STEPS", "30")),
+                "guidance_scale": 5.0,
+                "seed": base_seed + index * 100 + segment_index,
+            }
             try:
-                clip_bytes = base64.b64decode(body["video_base64"], validate=True)
-            except Exception as decode_error:
-                raise RuntimeError("GPU worker returned invalid base64 video data.") from decode_error
-            if len(clip_bytes) < 12 or clip_bytes[4:8] != b"ftyp":
-                raise RuntimeError("GPU worker response is not a valid MP4 file.")
-            clip_path = OUTPUT_DIR / f"{job_id}_scene_{index:02d}.mp4"
-            clip_path.write_bytes(clip_bytes)
-            scene["video_url"] = f"/outputs/{clip_path.name}"
-            scene["video_status"] = "completed"
-            scene["video_duration_seconds"] = body.get("duration_seconds")
-            generated.append(clip_path)
-        except Exception as exc:
-            scene["video_status"] = "failed"
-            scene["video_error"] = str(exc)
-            raise RuntimeError(f"Scene {index} video generation failed: {exc}") from exc
+                response = requests.post(WORKER_URL + "/generate-video", json=payload,
+                                         headers=_headers(), timeout=TIMEOUT)
+                response.raise_for_status()
+                body = response.json()
+                if not body.get("success") or not body.get("video_base64"):
+                    raise RuntimeError(body.get("error", "Worker returned no video clip."))
+                try:
+                    clip_bytes = base64.b64decode(body["video_base64"], validate=True)
+                except Exception as decode_error:
+                    raise RuntimeError("GPU worker returned invalid base64 video data.") from decode_error
+                if len(clip_bytes) < 12 or clip_bytes[4:8] != b"ftyp":
+                    raise RuntimeError("GPU worker response is not a valid MP4 file.")
+                clip_path = OUTPUT_DIR / f"{job_id}_scene_{index:02d}_part_{segment_index:02d}.mp4"
+                clip_path.write_bytes(clip_bytes)
+                scene_clip_paths.append(clip_path)
+                generated.append(clip_path)
+                scene_duration += float(body.get("duration_seconds") or 0)
+            except Exception as exc:
+                scene["video_status"] = "failed"
+                scene["video_error"] = str(exc)
+                raise RuntimeError(f"Scene {index}, clip {segment_index} video generation failed: {exc}") from exc
+        scene["video_urls"] = [f"/outputs/{p.name}" for p in scene_clip_paths]
+        scene["video_url"] = scene["video_urls"][0]
+        scene["video_status"] = "completed"
+        scene["video_duration_seconds"] = round(scene_duration, 2)
     return generated
 
 
@@ -142,6 +167,11 @@ def compose_cinematic_video(job_id: str, clip_paths, audio_path: Path, video_for
         width, height = width * 1.5, height * 1.5
     width, height = int(width), int(height)
     extra_hold = max(0.0, audio_duration - total_clip_duration)
+    if extra_hold > 0.20:
+        raise RuntimeError(
+            f"Generated motion clips are {extra_hold:.2f}s shorter than the voice-over. "
+            "Refusing to freeze the final frame to fill the gap."
+        )
     out_path = OUTPUT_DIR / f"{job_id}.mp4"
     vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=24,setsar=1,format=yuv420p"
     if extra_hold > 0.15:
