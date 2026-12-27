@@ -8,6 +8,7 @@ on:
       - "gpu_worker/**"
       - "main.py"
       - "scene_engine.py"
+      - "gpu_worker/backend_scene_contract_test.py"
       - "image_engine.py"
       - "video_engine.py"
       - ".github/workflows/gpu-worker-smoke-test.yml"
