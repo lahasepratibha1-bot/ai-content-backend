@@ -60,13 +60,13 @@ def detect_characters(script: str, supplied_description: str) -> Dict[str, str]:
     father_terms = ["पिता", "पापा", "बाबा", "वडील", "father", "dad"]
     son_terms = ["बेटा", "मुलगा", "son"]
     if any(term in s for term in mother_terms):
-        profiles["mother"] = base or "A 48-52 year old contemporary Indian mother, mature face with subtle smile lines, dark hair tied in a simple low bun, wearing a plain everyday bottle-green cotton saree with a narrow border, minimal jewelry, no bridal styling"
+        profiles["mother"] = base or "Indian woman about 50, mature not elderly, dark hair in a low bun, plain bottle-green cotton saree, minimal jewelry"
     if any(term in s for term in daughter_terms):
-        profiles["daughter"] = "A 22-25 year old contemporary Indian daughter, clearly younger than her mother, youthful face, long dark hair, wearing an everyday light-blue cotton kurta and simple white dupatta, minimal jewelry, no bridal styling"
+        profiles["daughter"] = "Indian woman about 24, clearly younger adult, youthful face, long dark hair, light-blue cotton kurta and white dupatta"
     if any(term in s for term in father_terms):
-        profiles["father"] = "Indian father; age, clothing and appearance are not specified by the script"
+        profiles["father"] = "Indian father, age and clothing not specified"
     if any(term in s for term in son_terms):
-        profiles["son"] = "Son; age, clothing and appearance are not specified by the script"
+        profiles["son"] = "Indian son, age and clothing not specified"
 
     if not profiles:
         profiles["main_character"] = base or "A realistic Indian story character; appearance not specified"
@@ -228,17 +228,13 @@ def create_scene_plan(data: SceneRequest):
         # The character profiles must be present in the actual prompt sent to SDXL.
         # Keep these descriptors short so the subject and action remain within the
         # text encoder's context window.
-        character_look = []
-        if "mother" in scene_character_ids:
-            character_look.append(
-                "Mother: Indian woman about 50 years old, mature but not elderly, "
-                "dark hair in a low bun, plain bottle-green cotton saree, minimal jewelry"
-            )
-        if "daughter" in scene_character_ids:
-            character_look.append(
-                "Daughter: Indian woman about 24 years old, clearly younger adult, "
-                "long dark hair, light-blue cotton kurta and white dupatta"
-            )
+        # Use the actual character profiles, including user-supplied descriptions.
+        # Previously a fixed look here silently overrode character_description.
+        character_look = [
+            f"{name}: {profiles[name][:220]}"
+            for name in scene_character_ids
+            if name in profiles
+        ]
         prompt = (
             f"Photorealistic candid photo, contemporary India, {ratio}. "
             f"{composition} "
