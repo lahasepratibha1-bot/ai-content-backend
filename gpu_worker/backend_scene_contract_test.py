@@ -41,6 +41,8 @@ def test_explicit_character_description_applies_to_mother_profile():
     profile = result["job"]["character_profiles"]["mother"]
     assert "short silver hair" in profile
     assert "maroon saree" in profile
+    assert "short silver hair" in result["job"]["scenes"][0]["image_prompt"]
+    assert "maroon saree" in result["job"]["scenes"][0]["image_prompt"]
 
 
 if __name__ == "__main__":
