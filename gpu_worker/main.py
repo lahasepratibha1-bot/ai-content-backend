@@ -8,6 +8,7 @@ minimum instead of silently returning a still-image slideshow.
 import base64
 import gc
 import os
+import subprocess
 import threading
 import tempfile
 from pathlib import Path
