@@ -48,6 +48,7 @@ def main():
             num_inference_steps=8,
             guidance_scale=5.0,
             generator=generator,
+            output_type="pil",
         )
     frames = result.frames[0]
     if len(frames) != 33:
