@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from typing import Dict, Any
 import requests
+import time
 from fastapi import HTTPException
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "outputs"
@@ -110,23 +111,51 @@ def generate_scene_videos(job_id: str, scene_job: Dict[str, Any], total_audio_du
                 "seed": base_seed + index * 100 + segment_index,
             }
             try:
-                response = requests.post(WORKER_URL + "/generate-video", json=payload,
-                                         headers=_headers(), timeout=TIMEOUT)
+                # Queue generation quickly; do not keep one HTTP request open
+                # for the several minutes Wan needs to render a clip.
+                response = requests.post(WORKER_URL + "/generate-video/jobs", json=payload,
+                                         headers=_headers(), timeout=(20, 60))
                 response.raise_for_status()
-                body = response.json()
-                if not body.get("success") or not body.get("video_base64"):
-                    raise RuntimeError(body.get("error", "Worker returned no video clip."))
-                try:
-                    clip_bytes = base64.b64decode(body["video_base64"], validate=True)
-                except Exception as decode_error:
-                    raise RuntimeError("GPU worker returned invalid base64 video data.") from decode_error
-                if len(clip_bytes) < 12 or clip_bytes[4:8] != b"ftyp":
-                    raise RuntimeError("GPU worker response is not a valid MP4 file.")
+                queued = response.json()
+                worker_job_id = queued.get("job_id")
+                if not queued.get("success") or not worker_job_id:
+                    raise RuntimeError(queued.get("error", "Worker did not return a job ID."))
+
+                deadline = time.monotonic() + TIMEOUT
+                while True:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"GPU worker job {worker_job_id} exceeded {TIMEOUT}s.")
+                    status_response = requests.get(
+                        WORKER_URL + f"/generate-video/jobs/{worker_job_id}",
+                        headers=_headers(), timeout=(20, 60))
+                    status_response.raise_for_status()
+                    worker_status = status_response.json()
+                    state = worker_status.get("status")
+                    if state == "completed":
+                        break
+                    if state == "failed":
+                        raise RuntimeError(worker_status.get("error", "GPU worker video generation failed."))
+                    if state not in ("queued", "processing"):
+                        raise RuntimeError(f"Unexpected GPU worker job status: {state}")
+                    time.sleep(5)
+
+                result_response = requests.get(
+                    WORKER_URL + f"/generate-video/jobs/{worker_job_id}/result",
+                    headers=_headers(), timeout=(30, 180), stream=True)
+                result_response.raise_for_status()
                 clip_path = OUTPUT_DIR / f"{job_id}_scene_{index:02d}_part_{segment_index:02d}.mp4"
-                clip_path.write_bytes(clip_bytes)
+                with clip_path.open("wb") as output_file:
+                    for chunk in result_response.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            output_file.write(chunk)
+                if not clip_path.is_file() or clip_path.stat().st_size < 12:
+                    raise RuntimeError("GPU worker returned an empty MP4 file.")
+                with clip_path.open("rb") as video_file:
+                    if video_file.read(12)[4:8] != b"ftyp":
+                        raise RuntimeError("GPU worker response is not a valid MP4 file.")
                 scene_clip_paths.append(clip_path)
                 generated.append(clip_path)
-                scene_duration += float(body.get("duration_seconds") or 0)
+                scene_duration += float(worker_status.get("duration_seconds") or 0)
             except Exception as exc:
                 scene["video_status"] = "failed"
                 scene["video_error"] = str(exc)
