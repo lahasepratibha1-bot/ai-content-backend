@@ -507,7 +507,7 @@ def render_video(job_id, data):
                 "processing",
                 82,
                 scenes_count=len(clips),
-                image_provider="ltx_video_gpu_worker",
+                image_provider="wan2.1_t2v_1.3b",
             )
 
             compose_cinematic_video(
@@ -562,7 +562,7 @@ def render_video(job_id, data):
             duration=duration,
             scenes_count=len(scene_job["scenes"]),
             image_provider=(
-                "ltx_video_gpu_worker"
+                "wan2.1_t2v_1.3b"
                 if data.render_mode == "cinematic"
                 else "existing_gpu_worker"
             ),
@@ -700,7 +700,7 @@ def home():
         "status": "online",
         "version": "4.0.1",
         "video_pipeline": (
-            "LTX moving AI scene clips + Hindi voice + cinematic MP4"
+            "Wan2.1 moving AI scene clips + voice-over + cinematic MP4"
         ),
     }
 
