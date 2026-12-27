@@ -35,6 +35,8 @@ def test_health_reports_gpu_capability_separately_from_loaded_models():
     assert info["status"] == "healthy"
     assert "image_generation_available" in info
     assert "video_generation_supported" in info
+    assert "video_generation_available" in info
+    assert info["video_model"] == main.VIDEO_MODEL_ID
     assert info["models_loaded"]["image"] is False
     assert info["models_loaded"]["video"] is False
 
