@@ -96,7 +96,7 @@ class VideoJobRequest(BaseModel):
     image_strength: float = Field(default=0.3, ge=0.2, le=0.9)
 
     generate_character_reference: bool = True
-    render_mode: str = "slideshow"
+    render_mode: str = "cinematic"
 
     target_duration: int = Field(default=60, ge=5, le=3600)
 
@@ -120,7 +120,7 @@ class LegacyVideoRequest(BaseModel):
     voice_gender: str = "female"
     voice_speed: float = Field(default=1.0, ge=0.5, le=2.0)
 
-    render_mode: str = "slideshow"
+    render_mode: str = "cinematic"
 
 
 # ==========================================================
