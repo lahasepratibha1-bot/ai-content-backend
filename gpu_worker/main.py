@@ -1,7 +1,7 @@
 """Personal AI Video Studio GPU worker.
 
 Adds a real text-to-video endpoint alongside the existing SDXL image endpoint.
-Video backend: LTX-Video (legacy open-weight Diffusers pipeline).
+Video backend: Wan2.1 T2V 1.3B (Diffusers pipeline with CPU offload).
 This worker detects VRAM and refuses local video generation below the configured
 minimum instead of silently returning a still-image slideshow.
 """
@@ -20,11 +20,11 @@ from diffusers import AutoPipelineForText2Image, AutoPipelineForImage2Image
 from diffusers.utils import export_to_video
 
 IMAGE_MODEL_ID = os.getenv("MODEL_ID", "stabilityai/sdxl-turbo")
-VIDEO_MODEL_ID = os.getenv("VIDEO_MODEL_ID", "Lightricks/LTX-Video")
+VIDEO_MODEL_ID = os.getenv("VIDEO_MODEL_ID", "Wan-AI/Wan2.1-T2V-1.3B-Diffusers")
 TOKEN = os.getenv("IMAGE_WORKER_TOKEN", "")
-# Conservative default: LTX-Video is a large model. Lower this only after
-# validating the exact model, precision and offload strategy on the target GPU.
-MIN_VIDEO_VRAM_GB = float(os.getenv("MIN_VIDEO_VRAM_GB", "24"))
+# Wan2.1 T2V 1.3B is documented to run with about 11 GB VRAM using CPU offload.
+# Keep a safety margin on 16 GB-class GPUs; actual generation still requires a GPU smoke test.
+MIN_VIDEO_VRAM_GB = float(os.getenv("MIN_VIDEO_VRAM_GB", "12"))
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 app = FastAPI(title="Personal AI Video Studio GPU Worker", version="4.0.0")
@@ -51,7 +51,7 @@ class VideoRequest(BaseModel):
     width: int = Field(default=512, ge=320, le=1024)
     height: int = Field(default=896, ge=320, le=1024)
     num_frames: int = Field(default=97, ge=49, le=145)
-    fps: int = Field(default=24, ge=8, le=30)
+    fps: int = Field(default=16, ge=8, le=30)
     steps: int = Field(default=30, ge=8, le=50)
     guidance_scale: float = Field(default=3.0, ge=1.0, le=5.0)
     seed: int = -1
@@ -78,7 +78,7 @@ def gpu_info():
             "vram_total_gb": total_gb, "vram_free_gb": free_gb,
             "video_generation_supported": supported,
             "video_model": VIDEO_MODEL_ID if supported else None,
-            "reason": None if supported else f"Local LTX video generation needs at least {MIN_VIDEO_VRAM_GB} GB VRAM; this GPU reports {total_gb} GB."}
+            "reason": None if supported else f"Wan2.1 T2V 1.3B with CPU offload needs a safety minimum of {MIN_VIDEO_VRAM_GB} GB VRAM; this GPU reports {total_gb} GB."}
 
 
 def clear_models():
@@ -158,13 +158,11 @@ def load_video_model():
     if not info["video_generation_supported"]:
         raise RuntimeError(info["reason"])
     clear_models()
-    # Load the optional video pipeline only when video generation is requested.
-    # This keeps SDXL image generation independent from LTX import compatibility.
-    from diffusers import LTXPipeline
+    # Wan2.1 T2V 1.3B is documented for ~11 GB VRAM with CPU offload.
+    # T4 supports FP16; CPU offload keeps peak VRAM within a 16 GB GPU budget.
+    from diffusers import WanPipeline
 
-    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    pipe = LTXPipeline.from_pretrained(VIDEO_MODEL_ID, torch_dtype=dtype)
-    # Offload is safer for unknown GPU models; generation may be slower than full-GPU mode.
+    pipe = WanPipeline.from_pretrained(VIDEO_MODEL_ID, torch_dtype=torch.float16)
     pipe.enable_model_cpu_offload()
     video_pipe = pipe
     active_model = "video"
@@ -175,10 +173,11 @@ def health():
     info = gpu_info()
     return {
         "status": "healthy",
-        "version": "4.0.0",
+        "version": "4.1.0",
         "image_model": IMAGE_MODEL_ID,
         "image_generation_available": torch.cuda.is_available(),
         "image_to_image_available": torch.cuda.is_available(),
+        "video_generation_available": bool(info.get("video_generation_supported")),
         "video_model": VIDEO_MODEL_ID,
         "active_model": active_model,
         "models_loaded": {
