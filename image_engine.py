@@ -31,7 +31,9 @@ def worker_health():
     if not WORKER_URL:
         return {"success": False, "configured": False,
                 "error": "IMAGE_WORKER_URL is not set on the backend."}
-    headers = {"Authorization": f"Bearer {WORKER_TOKEN}"} if WORKER_TOKEN else {}
+    headers = {"bypass-tunnel-reminder": "true"}
+    if WORKER_TOKEN:
+        headers["Authorization"] = f"Bearer {WORKER_TOKEN}"
     try:
         response = requests.get(WORKER_URL + "/health", headers=headers, timeout=20)
         response.raise_for_status()
@@ -44,7 +46,7 @@ def worker_health():
 def worker_call(payload):
     if not WORKER_URL:
         raise RuntimeError("GPU worker is not configured. Set IMAGE_WORKER_URL on the backend service.")
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "bypass-tunnel-reminder": "true"}
     if WORKER_TOKEN:
         headers["Authorization"] = f"Bearer {WORKER_TOKEN}"
     try:
@@ -60,6 +62,11 @@ def worker_call(payload):
             raise RuntimeError("GPU worker returned invalid base64 image data.") from exc
         if not image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("GPU worker response is not a valid PNG image.")
+        try:
+            with Image.open(io.BytesIO(image_bytes)) as image:
+                image.verify()
+        except Exception as exc:
+            raise RuntimeError("GPU worker returned a corrupted PNG image.") from exc
         return image_bytes
     except requests.RequestException as exc:
         detail = ""
