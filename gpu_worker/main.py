@@ -7,7 +7,9 @@ minimum instead of silently returning a still-image slideshow.
 """
 import base64
 import gc
+import json
 import os
+import time
 import subprocess
 import threading
 import tempfile
@@ -38,8 +40,51 @@ active_model = "none"
 model_lock = threading.Lock()
 video_jobs = {}
 video_jobs_lock = threading.Lock()
-VIDEO_JOB_DIR = Path(tempfile.gettempdir()) / 'viralverse_video_jobs'
+VIDEO_JOB_DIR = Path(tempfile.gettempdir()) / "viralverse_video_jobs"
 VIDEO_JOB_DIR.mkdir(parents=True, exist_ok=True)
+VIDEO_JOB_STATE = VIDEO_JOB_DIR / "jobs.json"
+VIDEO_JOB_RETENTION_SECONDS = int(os.getenv("VIDEO_JOB_RETENTION_SECONDS", "172800"))
+
+
+def _persist_video_jobs_locked():
+    """Atomically persist job metadata; caller must hold video_jobs_lock."""
+    temp_path = VIDEO_JOB_STATE.with_suffix(".json.tmp")
+    temp_path.write_text(json.dumps(video_jobs, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp_path, VIDEO_JOB_STATE)
+
+
+def _restore_video_jobs():
+    """Recover completed results after a worker process restart."""
+    if not VIDEO_JOB_STATE.is_file():
+        return
+    try:
+        saved = json.loads(VIDEO_JOB_STATE.read_text(encoding="utf-8"))
+        now = time.time()
+        for job_id, job in saved.items():
+            if not isinstance(job, dict):
+                continue
+            result_path = job.get("result_path")
+            if job.get("status") == "completed" and result_path and Path(result_path).is_file():
+                video_jobs[job_id] = job
+            elif job.get("status") in ("queued", "processing"):
+                job.update({"status": "failed", "error": "Worker restarted before this job completed. Please submit the job again."})
+                job["updated_at"] = now
+                video_jobs[job_id] = job
+        # Keep the persisted index bounded; completed MP4s are retained for the same window.
+        cutoff = now - VIDEO_JOB_RETENTION_SECONDS
+        for job_id, job in list(video_jobs.items()):
+            if float(job.get("created_at", now)) < cutoff:
+                result_path = job.get("result_path")
+                if result_path:
+                    Path(result_path).unlink(missing_ok=True)
+                video_jobs.pop(job_id, None)
+        _persist_video_jobs_locked()
+    except Exception as exc:
+        # A corrupt state file must not prevent the worker from starting.
+        print(f"WARNING: Could not restore video job state: {type(exc).__name__}: {exc}", flush=True)
+
+
+_restore_video_jobs()
 
 class ImageRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=6000)
@@ -280,17 +325,25 @@ def generate_video(data: VideoRequest, authorization: Optional[str] = Header(def
 def _run_video_job(job_id: str, data: VideoRequest):
     try:
         with video_jobs_lock:
-            video_jobs[job_id]["status"] = "processing"
+            video_jobs[job_id].update({"status": "processing", "updated_at": time.time()})
+            _persist_video_jobs_locked()
         video_bytes, frame_count = _render_video_bytes(data)
         output_path = VIDEO_JOB_DIR / f"{job_id}.mp4"
-        output_path.write_bytes(video_bytes)
+        temp_output = output_path.with_suffix(".mp4.tmp")
+        temp_output.write_bytes(video_bytes)
+        os.replace(temp_output, output_path)
         with video_jobs_lock:
             video_jobs[job_id].update({"status": "completed", "result_path": str(output_path),
                 "frames": frame_count, "fps": data.fps,
-                "duration_seconds": round(frame_count / data.fps, 2), "model": VIDEO_MODEL_ID})
+                "duration_seconds": round(frame_count / data.fps, 2), "model": VIDEO_MODEL_ID,
+                "updated_at": time.time()})
+            _persist_video_jobs_locked()
     except Exception as exc:
         with video_jobs_lock:
-            video_jobs[job_id].update({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+            if job_id in video_jobs:
+                video_jobs[job_id].update({"status": "failed", "error": f"{type(exc).__name__}: {exc}",
+                    "updated_at": time.time()})
+                _persist_video_jobs_locked()
 
 
 @app.post("/generate-video/jobs")
@@ -298,7 +351,10 @@ def create_video_job(data: VideoRequest, authorization: Optional[str] = Header(d
     auth(authorization)
     job_id = str(uuid.uuid4())
     with video_jobs_lock:
-        video_jobs[job_id] = {"job_id": job_id, "status": "queued", "error": None}
+        now = time.time()
+        video_jobs[job_id] = {"job_id": job_id, "status": "queued", "error": None,
+            "created_at": now, "updated_at": now}
+        _persist_video_jobs_locked()
     threading.Thread(target=_run_video_job, args=(job_id, data), daemon=True).start()
     return {"success": True, "job_id": job_id, "status": "queued"}
 
