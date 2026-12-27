@@ -1,5 +1,8 @@
 import base64
+import io
 import os
+
+from PIL import Image
 from pathlib import Path
 
 import requests
@@ -92,25 +95,14 @@ def generate_scene_images(job_id: str, data: ImageRequest):
         if data.generate_character_reference:
             reference_specs = {
                 "mother": (
-                    "Photorealistic live-action character reference portrait, "
-                    "one Indian woman age 50, mature but not elderly, warm medium-brown skin, "
-                    "dark hair in a neat low bun, plain bottle-green cotton saree with narrow border, "
-                    "small simple earrings, minimal jewelry, calm natural expression, "
-                    "standing full body, neutral modest Indian home background, vertical 9:16."
+                    "One Indian woman age 50, mature not elderly, dark hair in a low bun, "
+                    "bottle-green cotton saree, minimal jewelry, full body, neutral home background, "
+                    "photorealistic live-action portrait, vertical 9:16."
                 ),
                 "daughter": (
-                    "Photorealistic live-action character reference portrait, "
-                    "one Indian woman age 24, clearly younger adult, warm medium-brown skin, "
-                    "long dark hair, light-blue cotton kurta and plain white dupatta, "
-                    "minimal jewelry, calm natural expression, standing full body, "
-                    "neutral modest Indian street background, vertical 9:16."
-                ),
-                "duo": (
-                    "Photorealistic live-action character reference photo, exactly two Indian women "
-                    "standing side by side, full body, against a plain modest Indian home doorway. "
-                    "Left: mother age 50, mature not elderly, dark hair in low bun, bottle-green cotton saree. "
-                    "Right: daughter age 24, youthful, long dark hair, light-blue cotton kurta, white dupatta. "
-                    "Clearly different ages and outfits, both faces unobstructed, natural light, vertical 9:16."
+                    "One Indian woman age 24, youthful adult face, long dark hair, "
+                    "light-blue cotton kurta and white dupatta, minimal jewelry, full body, "
+                    "neutral street background, photorealistic live-action portrait, vertical 9:16."
                 ),
             }
             for key, prompt in reference_specs.items():
@@ -120,7 +112,7 @@ def generate_scene_images(job_id: str, data: ImageRequest):
                     "width": data.width,
                     "height": data.height,
                     "steps": 4,
-                    "guidance_scale": 1.5,
+                    "guidance_scale": 0.0,
                     "seed": 20261220 + len(references),
                     "reference_image_base64": None,
                 }
@@ -129,6 +121,24 @@ def generate_scene_images(job_id: str, data: ImageRequest):
                 job["character_reference_urls"][key] = save_png(
                     ref_bytes, f"{job_id}_reference_{key}.png"
                 )
+
+            # Build the two-person anchor from the SAME mother/daughter identity
+            # images instead of generating a third unrelated pair of faces.
+            mother_img = Image.open(io.BytesIO(references["mother"])).convert("RGB")
+            daughter_img = Image.open(io.BytesIO(references["daughter"])).convert("RGB")
+            mother_img = mother_img.resize((data.width, data.height), Image.Resampling.LANCZOS)
+            daughter_img = daughter_img.resize((data.width, data.height), Image.Resampling.LANCZOS)
+            duo_canvas = Image.new("RGB", (data.width * 2, data.height), (32, 32, 32))
+            duo_canvas.paste(mother_img, (0, 0))
+            duo_canvas.paste(daughter_img, (data.width, 0))
+            duo_image = duo_canvas.resize((data.width, data.height), Image.Resampling.LANCZOS)
+            duo_buffer = io.BytesIO()
+            duo_image.save(duo_buffer, format="PNG")
+            duo_bytes = duo_buffer.getvalue()
+            references["duo"] = base64.b64encode(duo_bytes).decode("utf-8")
+            job["character_reference_urls"]["duo"] = save_png(
+                duo_bytes, f"{job_id}_reference_duo.png"
+            )
 
         completed = 0
         for scene in job["scenes"]:
@@ -181,7 +191,7 @@ def generate_scene_images(job_id: str, data: ImageRequest):
         job["image_provider"] = "existing_gpu_worker"
         job["image_generation_mode"] = "character_reference_img2img"
         job["image_generation_model_settings"] = {
-            "steps": 4, "guidance_scale": 1.5,
+            "steps": 4, "guidance_scale": 0.0,
             "strength": min(data.strength, 0.55),
             "model": "stabilityai/sdxl-turbo"
         }
