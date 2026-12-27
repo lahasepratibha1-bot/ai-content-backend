@@ -133,6 +133,23 @@ def load_image_to_image_model():
     active_model = "image"
 
 
+def fit_prompt_to_sdxl(prompt: str, pipe) -> str:
+    """Truncate prompts explicitly to SDXL's 77-token CLIP context."""
+    tokenizers = [getattr(pipe, "tokenizer", None), getattr(pipe, "tokenizer_2", None)]
+    limits = [min(77, int(tok.model_max_length)) for tok in tokenizers if tok is not None]
+    limit = min(limits) if limits else 77
+    tokenizer = next((tok for tok in tokenizers if tok is not None), None)
+    if tokenizer is None:
+        return prompt
+    encoded = tokenizer(
+        prompt,
+        truncation=True,
+        max_length=limit,
+        add_special_tokens=True,
+    )
+    return tokenizer.decode(encoded.input_ids, skip_special_tokens=True)
+
+
 def load_video_model():
     global video_pipe, active_model
     if video_pipe is not None and active_model == "video":
@@ -182,20 +199,24 @@ def generate_image(data: ImageRequest, authorization: Optional[str] = Header(def
                 load_image_to_image_model()
             else:
                 load_image_models()
+            pipe = image_to_image_pipe if data.reference_image_base64 else image_pipe
+            fitted_prompt = fit_prompt_to_sdxl(data.prompt, pipe)
             gen = torch.Generator(device=DEVICE).manual_seed(data.seed) if data.seed >= 0 else None
             with torch.inference_mode():
+                # SDXL Turbo is distilled for guidance_scale=0 and does not
+                # benefit from negative-prompt conditioning; do not pretend it does.
                 if data.reference_image_base64:
                     from PIL import Image
                     import io
-                    raw = base64.b64decode(data.reference_image_base64)
+                    raw = base64.b64decode(data.reference_image_base64, validate=True)
                     init = Image.open(io.BytesIO(raw)).convert("RGB").resize((data.width, data.height))
-                    result = image_to_image_pipe(prompt=data.prompt, negative_prompt=data.negative_prompt or None,
+                    result = image_to_image_pipe(prompt=fitted_prompt,
                         image=init, strength=data.strength, num_inference_steps=max(2, data.steps),
-                        guidance_scale=data.guidance_scale, generator=gen)
+                        guidance_scale=0.0, generator=gen)
                 else:
-                    result = image_pipe(prompt=data.prompt, negative_prompt=data.negative_prompt or None,
+                    result = image_pipe(prompt=fitted_prompt,
                         width=data.width, height=data.height, num_inference_steps=data.steps,
-                        guidance_scale=data.guidance_scale, generator=gen)
+                        guidance_scale=0.0, generator=gen)
             import io
             out = io.BytesIO()
             result.images[0].save(out, format="PNG")
