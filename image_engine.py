@@ -84,39 +84,89 @@ def generate_scene_images(job_id: str, data: ImageRequest):
     job["image_generation_status"] = "processing"
     job["image_generation_error"] = None
     job["character_reference_urls"] = {}
+    references = {}
     try:
-        # Do not feed one shared portrait into every scene. Img2img preserves much
-        # of the reference composition, which caused near-identical scene outputs.
-        # The current worker has single-image conditioning only; it cannot reliably
-        # condition two separate character identities at once.
+        # Build reusable visual anchors first. The worker supports one img2img
+        # reference per request, so use a dedicated mother, daughter, and duo
+        # reference according to each scene's character_ids.
+        if data.generate_character_reference:
+            reference_specs = {
+                "mother": (
+                    "Photorealistic live-action character reference portrait, "
+                    "one Indian woman age 50, mature but not elderly, warm medium-brown skin, "
+                    "dark hair in a neat low bun, plain bottle-green cotton saree with narrow border, "
+                    "small simple earrings, minimal jewelry, calm natural expression, "
+                    "standing full body, neutral modest Indian home background, vertical 9:16."
+                ),
+                "daughter": (
+                    "Photorealistic live-action character reference portrait, "
+                    "one Indian woman age 24, clearly younger adult, warm medium-brown skin, "
+                    "long dark hair, light-blue cotton kurta and plain white dupatta, "
+                    "minimal jewelry, calm natural expression, standing full body, "
+                    "neutral modest Indian street background, vertical 9:16."
+                ),
+                "duo": (
+                    "Photorealistic live-action character reference photo, exactly two Indian women "
+                    "standing side by side, full body, against a plain modest Indian home doorway. "
+                    "Left: mother age 50, mature not elderly, dark hair in low bun, bottle-green cotton saree. "
+                    "Right: daughter age 24, youthful, long dark hair, light-blue cotton kurta, white dupatta. "
+                    "Clearly different ages and outfits, both faces unobstructed, natural light, vertical 9:16."
+                ),
+            }
+            for key, prompt in reference_specs.items():
+                ref_payload = {
+                    "prompt": prompt,
+                    "negative_prompt": "extra people, elderly, child, wedding, bridal, text, watermark, cartoon, deformed face",
+                    "width": data.width,
+                    "height": data.height,
+                    "steps": 4,
+                    "guidance_scale": 1.5,
+                    "seed": 20261220 + len(references),
+                    "reference_image_base64": None,
+                }
+                ref_bytes = worker_call(ref_payload)
+                references[key] = base64.b64encode(ref_bytes).decode("utf-8")
+                job["character_reference_urls"][key] = save_png(
+                    ref_bytes, f"{job_id}_reference_{key}.png"
+                )
+
         completed = 0
         for scene in job["scenes"]:
             scene["image_status"] = "processing"
+            ids = set(scene.get("character_ids", []))
+            if ids == {"mother", "daughter"} and "duo" in references:
+                reference = references["duo"]
+            elif "mother" in ids and "mother" in references:
+                reference = references["mother"]
+            elif "daughter" in ids and "daughter" in references:
+                reference = references["daughter"]
+            else:
+                reference = None
+
+            # Short, action-first prompts stay within SDXL's 77-token CLIP
+            # context. Reusable references carry the clothing/identity details.
             action = scene.get("action", "")
-            # Keep exclusions aligned with this specific story: it is an ordinary
-            # mother-daughter reunion, not a wedding, religious ceremony or crowd scene.
-            scene_negative = (
-                "wedding, bride, groom, bridal lehenga, bridal saree, mandap, baraat, "
-                "wedding guests, wedding garland, religious ceremony, puja, temple ritual, "
-                "royal costume, historical costume, crowd, group portrait, extra person, "
-                "unrelated man, unrelated woman, elderly woman, very old woman, grandmother, "
-                "baby, infant, toddler, child, boy, man, duplicate person, collage, split screen, "
-                "poster, typography, letters, subtitles, logo, watermark, cartoon, illustration, "
-                "painting, CGI, plastic skin, deformed hands, extra fingers, extra limbs, "
-                "distorted face, bad anatomy, blurry, low quality"
+            prompt_by_action = {
+                "waiting": "One middle-aged Indian mother in a bottle-green cotton saree, alone, standing inside her home beside the open front door, looking out toward the empty lane, full-body candid cinematic photo, natural daylight, vertical 9:16.",
+                "daughter_busy_growing_up": "One young adult Indian daughter in a light-blue cotton kurta and white dupatta, alone, walking toward camera on a quiet residential lane, full-body candid cinematic photo, natural daylight, vertical 9:16.",
+                "welcoming_at_door": "Exactly two Indian women at a home doorway. The younger daughter in a light-blue kurta and white dupatta has just stepped inside; her middle-aged mother in a bottle-green saree welcomes her. Both faces visible, medium-wide candid photo, vertical 9:16.",
+                "reunion_hug": "Exactly two Indian women, the middle-aged mother in a bottle-green saree and her adult daughter in a light-blue kurta with white dupatta, embracing tightly at the open home doorway, both faces partly visible, medium shot, vertical 9:16.",
+                "reflective_mother": "Only one middle-aged Indian mother age about 50, not elderly, in a bottle-green cotton saree, alone beside her open doorway, looking toward the lane with a gentle emotional expression, hands empty, medium-wide candid photo, vertical 9:16.",
+            }
+            prompt = prompt_by_action.get(
+                action,
+                "Photorealistic candid live-action Indian family scene, natural expression and body language, medium-wide framing, vertical 9:16."
             )
             payload = {
-                "prompt": scene["image_prompt"],
-                "negative_prompt": scene_negative,
+                "prompt": prompt,
+                "negative_prompt": "extra people, elderly woman, child, man, wedding, bride, ceremony, crowd, text, watermark, cartoon, deformed face, extra limbs",
                 "width": data.width,
                 "height": data.height,
                 "steps": 4,
-                # SDXL Turbo is distilled for very low CFG; retain its validated
-                # setting rather than changing sampler behavior without a GPU test.
-                "guidance_scale": 2.0,
-                # A distinct deterministic seed per scene; no shared img2img reference.
+                "guidance_scale": 1.5,
                 "seed": 20261202 + int(scene.get("scene_number", completed + 1)),
-                "reference_image_base64": None,
+                "reference_image_base64": reference,
+                "strength": min(data.strength, 0.55) if reference else data.strength,
             }
             raw = worker_call(payload)
             scene["image_url"] = save_png(
@@ -129,19 +179,22 @@ def generate_scene_images(job_id: str, data: ImageRequest):
         job["image_generation_status"] = "completed"
         job["images_generated"] = completed
         job["image_provider"] = "existing_gpu_worker"
-        job["image_generation_mode"] = "scene_specific_text_to_image"
-        job["image_generation_model_settings"] = {"steps": 4, "guidance_scale": 2.0, "model": "stabilityai/sdxl-turbo"}
+        job["image_generation_mode"] = "character_reference_img2img"
+        job["image_generation_model_settings"] = {
+            "steps": 4, "guidance_scale": 1.5,
+            "strength": min(data.strength, 0.55),
+            "model": "stabilityai/sdxl-turbo"
+        }
         job["character_consistency_note"] = (
-            "Each scene is generated independently with a scene-specific action-first prompt. "
-            "The current SDXL Turbo worker is a fast low-step model and may not obey complex prompts reliably. "
-            "Negative prompts are sent with guidance_scale=2.0 to give them a non-zero conditioning effect. "
-            "This setting requires a fresh GPU quality test; exact face identity across scenes is not guaranteed."
+            "Reusable mother, daughter and duo reference images are generated first. "
+            "Each scene is then conditioned on the matching reference using img2img. "
+            "This improves visual continuity but does not guarantee exact face identity."
         )
         return {
             "success": True,
             "job_id": job_id,
             "images_generated": completed,
-            "character_reference_urls": {},
+            "character_reference_urls": job["character_reference_urls"],
             "character_consistency_note": job["character_consistency_note"],
             "provider": "existing_gpu_worker",
             "scenes": job["scenes"],
