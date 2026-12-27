@@ -39,6 +39,13 @@ jobs:
         run: |
           docker run --rm -v "${{ github.workspace }}/gpu_worker/pipeline_contract_test.py:/app/pipeline_contract_test.py:ro" viralverse-gpu-worker:ci python /app/pipeline_contract_test.py
 
+      - name: Run scene planner regression tests
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/scene_engine.py:/app/scene_engine.py:ro" \
+            -v "${{ github.workspace }}/gpu_worker/backend_scene_contract_test.py:/app/backend_scene_contract_test.py:ro" \
+            viralverse-gpu-worker:ci python /app/backend_scene_contract_test.py
+
       - name: Start worker container
         run: |
           docker run -d --name viralverse-gpu-worker -p 8000:8000 \
