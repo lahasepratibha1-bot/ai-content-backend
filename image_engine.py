@@ -22,7 +22,7 @@ TIMEOUT = int(os.getenv("IMAGE_WORKER_TIMEOUT", "300"))
 class ImageRequest(BaseModel):
     width: int = Field(default=512, ge=256, le=1024)
     height: int = Field(default=768, ge=256, le=1536)
-    strength: float = Field(default=0.62, ge=0.2, le=0.9)
+    strength: float = Field(default=0.3, ge=0.2, le=0.9)
     generate_character_reference: bool = True
     reference_image_base64: str | None = None
 
@@ -175,7 +175,7 @@ def generate_scene_images(job_id: str, data: ImageRequest):
         job["image_generation_mode"] = "character_reference_img2img"
         job["image_generation_model_settings"] = {
             "steps": 4, "guidance_scale": 0.0,
-            "strength": min(data.strength, 0.4),
+            "strength": min(data.strength, 0.3),
             "model": "stabilityai/sdxl-turbo"
         }
         job["character_consistency_note"] = (
