@@ -72,7 +72,7 @@ jobs:
           with open("health.json", encoding="utf-8") as handle:
               health = json.load(handle)
           assert health["status"] == "healthy", health
-          assert health["image_generation_available"] is False, health
+          assert health["image_generation_supported"] is False, health
           assert health["models_loaded"]["image"] is False, health
           assert health["models_loaded"]["video"] is False, health
           print("GPU worker startup smoke test passed.")
