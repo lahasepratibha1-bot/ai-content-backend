@@ -105,7 +105,7 @@ def generate_scene_videos(job_id: str, scene_job: Dict[str, Any], total_audio_du
                 "height": 832 if scene_job.get("video_format") == "shorts" else 480,
                 "num_frames": _frame_count(segment_target),
                 "fps": WAN_FPS,
-                "steps": int(os.getenv("VIDEO_INFERENCE_STEPS", "30")),
+                "steps": int(os.getenv("VIDEO_INFERENCE_STEPS", "8")),
                 "guidance_scale": 5.0,
                 "seed": base_seed + index * 100 + segment_index,
             }
