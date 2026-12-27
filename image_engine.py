@@ -180,7 +180,7 @@ def generate_scene_images(job_id: str, data: ImageRequest):
                 "width": data.width,
                 "height": data.height,
                 "steps": 4,
-                "guidance_scale": 1.5,
+                "guidance_scale": 0.0,
                 "seed": 20261202 + int(scene.get("scene_number", completed + 1)),
                 "reference_image_base64": reference,
                 "strength": min(data.strength, 0.4) if reference else data.strength,
