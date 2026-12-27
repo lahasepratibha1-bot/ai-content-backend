@@ -90,10 +90,10 @@ class VideoJobRequest(BaseModel):
         "cinematic natural lighting"
     )
 
-    image_width: int = Field(default=576, ge=256, le=1024)
-    image_height: int = Field(default=1024, ge=256, le=1536)
+    image_width: int = Field(default=512, ge=256, le=1024)
+    image_height: int = Field(default=768, ge=256, le=1536)
 
-    image_strength: float = Field(default=0.62, ge=0.2, le=0.9)
+    image_strength: float = Field(default=0.3, ge=0.2, le=0.9)
 
     generate_character_reference: bool = True
     render_mode: str = "slideshow"
