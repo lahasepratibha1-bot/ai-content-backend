@@ -41,7 +41,7 @@ def video_worker_health():
 
 WAN_FPS = 16
 WAN_FRAME_CHOICES = (33, 49, 65, 81, 97)
-WAN_MAX_CLIP_SECONDS = 97 / WAN_FPS
+WAN_MAX_CLIP_SECONDS = (97 - 1) / WAN_FPS
 
 
 def _frame_count(seconds: float, fps: int = WAN_FPS) -> int:
