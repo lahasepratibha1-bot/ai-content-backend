@@ -43,4 +43,4 @@ If it fails, share the complete traceback from the first failed cell. Do not pas
 
 - Kaggle GPU availability and usage limits depend on the account and current platform policy.
 - A successful single-image test proves only this SDXL image path on that session's GPU. It does not prove LTX video generation, continuous uptime, public worker networking, or Render integration.
-- No Render deployment is performed by this notebook.
+- No Render deployment is performed by this notebook.\n- The Wan worker checks both total VRAM and current free VRAM. The default free-memory safety threshold is 8 GB and can be overridden with `MIN_FREE_VIDEO_VRAM_GB`. A passing capability check is not a guarantee against OOM under concurrent external GPU use.
