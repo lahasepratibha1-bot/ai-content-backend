@@ -631,8 +631,20 @@ def render_video(job_id, data):
         )
 
     finally:
+        # Remove every intermediate clip and concat manifest for this job,
+        # including partial outputs left behind by a failed scene render.
+        for temporary_path in OUTPUT_DIR.glob(f"{job_id}_scene_*.mp4"):
+            temporary_path.unlink(missing_ok=True)
+        (OUTPUT_DIR / f"{job_id}_concat.txt").unlink(missing_ok=True)
         if audio_path.exists():
             audio_path.unlink()
+        final_path = OUTPUT_DIR / f"{job_id}.mp4"
+        with db() as conn:
+            row = conn.execute(
+                "SELECT status FROM video_jobs WHERE job_id=?", (job_id,)
+            ).fetchone()
+        if row and row["status"] == "failed":
+            final_path.unlink(missing_ok=True)
 
 
 # ==========================================================
