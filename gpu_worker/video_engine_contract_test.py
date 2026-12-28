@@ -6,7 +6,7 @@ def test_wan_frame_counts_are_valid_and_cover_requested_duration():
     for seconds in (2.1, 3.0, 4.0, 5.0, 6.0):
         frames = _frame_count(seconds)
         assert (frames - 1) % 4 == 0
-        assert frames / 16 >= min(seconds, WAN_MAX_CLIP_SECONDS)
+        assert (frames - 1) / 16 >= min(seconds, WAN_MAX_CLIP_SECONDS)
 
 
 def test_long_scenes_are_split_instead_of_frozen_tail():
@@ -14,6 +14,7 @@ def test_long_scenes_are_split_instead_of_frozen_tail():
     assert len(parts) == 2, parts
     assert abs(sum(parts) - 12.0) < 1e-6
     assert all(part <= WAN_MAX_CLIP_SECONDS for part in parts)
+    assert abs(sum(parts) - 12.0) < 1e-6
 
 
 if __name__ == "__main__":
